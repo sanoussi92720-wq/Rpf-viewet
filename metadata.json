@@ -1,0 +1,6 @@
+{
+  "name": "S18 Car Gallery",
+  "description": "Browse, extract, and preview GTA V vehicle mods directly from dlc.rpf packages in a 3D automotive showroom.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

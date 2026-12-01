@@ -1,0 +1,56 @@
+package com.example.renderer
+
+enum class CameraPreset(val label: String, val yawDeg: Float, val pitchDeg: Float) {
+    HERO_3_4("3/4 Hero", 38f, 18f),
+    FRONT("Front", 0f, 10f),
+    REAR("Rear", 180f, 12f),
+    SIDE("Side", 90f, 8f),
+    TOP("Top", 0f, 82f)
+}
+
+enum class ShowroomBackdrop(
+    val label: String,
+    val skyTop: FloatArray,
+    val skyBottom: FloatArray,
+    val floorColor: FloatArray,
+    val ringColor: FloatArray
+) {
+    OBSIDIAN_STUDIO(
+        label = "Obsidian Studio",
+        skyTop = floatArrayOf(0.035f, 0.040f, 0.052f),
+        skyBottom = floatArrayOf(0.075f, 0.082f, 0.100f),
+        floorColor = floatArrayOf(0.055f, 0.060f, 0.072f),
+        ringColor = floatArrayOf(0.83f, 0.66f, 0.33f) // Champagne gold
+    ),
+    CARBON_GARAGE(
+        label = "Carbon Garage",
+        skyTop = floatArrayOf(0.06f, 0.065f, 0.075f),
+        skyBottom = floatArrayOf(0.11f, 0.115f, 0.13f),
+        floorColor = floatArrayOf(0.085f, 0.09f, 0.10f),
+        ringColor = floatArrayOf(0.88f, 0.18f, 0.22f) // Rosso crimson
+    ),
+    TITANIUM_CYCLORAMA(
+        label = "Titanium Bay",
+        skyTop = floatArrayOf(0.14f, 0.155f, 0.18f),
+        skyBottom = floatArrayOf(0.24f, 0.26f, 0.30f),
+        floorColor = floatArrayOf(0.18f, 0.195f, 0.22f),
+        ringColor = floatArrayOf(0.82f, 0.86f, 0.92f) // Titanium silver
+    ),
+    DAYLIGHT_LOFT(
+        label = "Daylight Loft",
+        skyTop = floatArrayOf(0.68f, 0.72f, 0.78f),
+        skyBottom = floatArrayOf(0.86f, 0.88f, 0.91f),
+        floorColor = floatArrayOf(0.76f, 0.78f, 0.82f),
+        ringColor = floatArrayOf(0.18f, 0.20f, 0.24f)
+    )
+}
+
+data class CameraState(
+    val yawDeg: Float = CameraPreset.HERO_3_4.yawDeg,
+    val pitchDeg: Float = CameraPreset.HERO_3_4.pitchDeg,
+    val distance: Float = 5.5f,
+    val targetX: Float = 0f,
+    val targetY: Float = 0.65f,
+    val targetZ: Float = 0f,
+    val autoRotate: Boolean = false
+)
