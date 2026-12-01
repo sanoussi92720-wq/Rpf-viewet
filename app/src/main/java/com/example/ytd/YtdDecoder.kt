@@ -48,8 +48,10 @@ object YtdDecoder {
             if (!reader.isValidPointer(ptr)) continue
             try {
                 val tex = readTextureDx11(reader, ptr, hashes.getOrNull(i))
-                val key = tex.name.lowercase().substringBeforeLast('.')
-                byName[key] = tex
+                val key = DecodedTextureDictionary.normalizeKey(tex.name)
+                if (key.isNotEmpty()) {
+                    byName[key] = tex
+                }
                 byHash[tex.nameHash] = tex
             } catch (e: Exception) {
                 warnings.add(e.message ?: "Skipped malformed texture #$i")
@@ -57,6 +59,10 @@ object YtdDecoder {
         }
 
         return DecodedTextureDictionary(byName, byHash, warnings)
+    }
+
+    fun tryReadTextureDx11(reader: ResourceDataReader, address: Long): DecodedTexture? {
+        return runCatching { readTextureDx11(reader, address, null) }.getOrNull()
     }
 
     private fun readTextureDx11(
@@ -76,14 +82,15 @@ object YtdDecoder {
         val depth = reader.readUShort()
         val stride = reader.readUShort()
         val rawFormat = reader.readUInt()
-        val format = RageTextureFormat.fromCode(rawFormat)
+        val format = RageTextureFormat.fromCode(rawFormat, width, stride)
         reader.skip(1) // Unknown_5Ch
         val levels = reader.readUByte().coerceAtLeast(1)
         reader.skip(18) // +0x5E..+0x6F
         val dataPointer = reader.readPointer() // +0x70
 
         val name = reader.readStringAt(namePtr).ifBlank { "texture_${address.toString(16)}" }
-        val hash = fallbackHash ?: JenkinsHash.hash(name)
+        val cleanKey = DecodedTextureDictionary.normalizeKey(name)
+        val hash = fallbackHash ?: JenkinsHash.hash(cleanKey.ifBlank { name })
 
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
             throw YtdException.DecodeFailure("Invalid dimensions ${width}x${height} for $name")
@@ -125,7 +132,17 @@ object YtdDecoder {
                 val (down, nw, nh) = BcnDecoder.downsampleRgba2x(rgba, outW, outH)
                 rgba = down; outW = nw; outH = nh
             }
-            return DecodedTexture(name, hash, outW, outH, levels, format, rgba)
+            return DecodedTexture(
+                name = name,
+                nameHash = hash,
+                width = outW,
+                height = outH,
+                mipLevels = levels,
+                format = format,
+                rgbaPixels = rgba,
+                ddsBytes = null,
+                isNeutralOrGrayscale = computeIsNeutralGrayscale(rgba)
+            )
         }
 
         var rgba = BcnDecoder.decodeToRgba8(rawBytes, mipOffset, mipW, mipH, format)
@@ -148,7 +165,37 @@ object YtdDecoder {
             mipLevels = levels,
             format = format,
             rgbaPixels = rgba,
-            ddsBytes = dds
+            ddsBytes = dds,
+            isNeutralOrGrayscale = computeIsNeutralGrayscale(rgba)
         )
+    }
+
+    private fun computeIsNeutralGrayscale(rgba: ByteArray): Boolean {
+        val pixelCount = rgba.size / 4
+        if (pixelCount <= 0) return true
+        val step = (pixelCount / 256).coerceAtLeast(1)
+        var maxChroma = 0
+        var sumLum = 0L
+        var samples = 0
+        var i = 0
+        while (i < pixelCount) {
+            val idx = i * 4
+            val r = rgba[idx].toInt() and 0xFF
+            val g = rgba[idx + 1].toInt() and 0xFF
+            val b = rgba[idx + 2].toInt() and 0xFF
+            val a = rgba[idx + 3].toInt() and 0xFF
+            if (a > 16) {
+                val hi = maxOf(r, g, b)
+                val lo = minOf(r, g, b)
+                val chroma = hi - lo
+                if (chroma > maxChroma) maxChroma = chroma
+                sumLum += (r + g + b) / 3
+                samples++
+            }
+            i += step
+        }
+        if (samples == 0) return true
+        val avgLum = sumLum / samples
+        return maxChroma < 22 && avgLum > 95
     }
 }

@@ -45,4 +45,22 @@ class ExampleRobolectricTest {
         assertEquals("KARIN GT-S18", entries[0].displayTitle())
         assertEquals("Sport", entries[0].readableClass())
     }
+
+    @Test
+    fun `vehicles meta parser extracts txdRelationships parent child mapping`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CVehicleModelInfo__InitDataList>
+              <txdRelationships>
+                <Item>
+                  <parent>vehicles_shared</parent>
+                  <child>s18gt</child>
+                </Item>
+              </txdRelationships>
+            </CVehicleModelInfo__InitDataList>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        val rels = VehiclesMetaParser.parseTxdRelationships(xml)
+        assertEquals("vehicles_shared", rels["s18gt"])
+    }
 }

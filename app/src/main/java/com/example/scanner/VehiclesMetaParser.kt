@@ -106,4 +106,57 @@ object VehiclesMetaParser {
             emptyList()
         }
     }
+
+    fun parseTxdRelationships(xmlBytes: ByteArray): Map<String, String> {
+        if (xmlBytes.isEmpty()) return emptyMap()
+        return try {
+            val factory = XmlPullParserFactory.newInstance()
+            val parser = factory.newPullParser()
+            parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+
+            val map = HashMap<String, String>()
+            var inRel = false
+            var inItem = false
+            var itemDepth = 0
+            var parent = ""
+            var child = ""
+
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    XmlPullParser.START_TAG -> {
+                        val tag = parser.name
+                        if (tag.equals("txdRelationships", ignoreCase = true)) {
+                            inRel = true
+                        } else if (inRel && tag.equals("Item", ignoreCase = true) && !inItem) {
+                            inItem = true
+                            itemDepth = parser.depth
+                            parent = ""
+                            child = ""
+                        } else if (inItem && parser.depth == itemDepth + 1) {
+                            when (tag) {
+                                "parent" -> parent = parser.nextText().trim().lowercase()
+                                "child" -> child = parser.nextText().trim().lowercase()
+                            }
+                        }
+                    }
+                    XmlPullParser.END_TAG -> {
+                        val tag = parser.name
+                        if (tag.equals("txdRelationships", ignoreCase = true)) {
+                            inRel = false
+                        } else if (inItem && tag.equals("Item", ignoreCase = true) && parser.depth == itemDepth) {
+                            inItem = false
+                            if (child.isNotBlank() && parent.isNotBlank()) {
+                                map[child] = parent
+                            }
+                        }
+                    }
+                }
+                event = parser.next()
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
 }

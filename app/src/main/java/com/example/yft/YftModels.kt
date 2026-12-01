@@ -9,6 +9,7 @@ enum class VehicleMaterialType {
     TIRE_RUBBER,
     EMISSIVE_LIGHT,
     INTERIOR,
+    DARK_TRIM,
     STANDARD
 }
 
@@ -19,7 +20,10 @@ data class VehicleMaterial(
     val normalTextureName: String?,
     val specularTextureName: String?,
     val materialType: VehicleMaterialType,
-    val baseColorRgba: FloatArray = floatArrayOf(0.75f, 0.77f, 0.82f, 1.0f)
+    val baseColorRgba: FloatArray = floatArrayOf(0.75f, 0.77f, 0.82f, 1.0f),
+    val paintLayer: Int = 0,
+    val shaderDiffuseTint: FloatArray? = null,
+    val isAlphaBlend: Boolean = false
 )
 
 data class DecodedSubMesh(
@@ -36,7 +40,9 @@ data class DecodedSubMesh(
 data class VehicleBone(
     val name: String,
     val index: Int,
-    val parentIndex: Int
+    val parentIndex: Int,
+    val boneId: Int = 0,
+    val worldMatrixZUp: FloatArray? = null
 )
 
 data class DecodedVehicleModel(
@@ -51,7 +57,8 @@ data class DecodedVehicleModel(
     val boundsMax: FloatArray,
     val totalVertices: Int,
     val totalTriangles: Int,
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    val fragmentChildCount: Int = 0
 )
 
 sealed class YftException(message: String, cause: Throwable? = null) : Exception(message, cause) {

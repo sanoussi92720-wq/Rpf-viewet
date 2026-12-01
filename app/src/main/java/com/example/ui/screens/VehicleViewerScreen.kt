@@ -64,6 +64,7 @@ import com.example.data.OnlineProcessState
 import com.example.data.VehicleEntity
 import com.example.renderer.CameraPreset
 import com.example.renderer.ShowroomBackdrop
+import com.example.renderer.ShowroomPaintFinish
 import com.example.renderer.Vehicle3DViewport
 import com.example.renderer.VehicleGlRenderer
 import com.example.ui.ViewerUiState
@@ -102,6 +103,7 @@ fun VehicleViewerScreen(
     }
 
     var backdrop by remember(initialBackdrop) { mutableStateOf(initialBackdrop) }
+    var paintFinish by remember { mutableStateOf(ShowroomPaintFinish.ROSSO_CORSA) }
     var autoRotate by remember(initialAutoRotate) { mutableStateOf(initialAutoRotate) }
     var activePreset by remember { mutableStateOf(CameraPreset.HERO_3_4) }
     var showSpecs by remember { mutableStateOf(false) }
@@ -141,6 +143,7 @@ fun VehicleViewerScreen(
                     model = res.model,
                     textures = res.textures,
                     backdrop = backdrop,
+                    paintFinish = paintFinish,
                     autoRotate = autoRotate,
                     rendererHolder = { rendererRef = it },
                     onThumbnailCaptured = { bmp -> onSaveThumbnail(res.vehicle.id, bmp) },
@@ -351,7 +354,7 @@ fun VehicleViewerScreen(
                         Text("RAGE Telemetry", style = MaterialTheme.typography.titleMedium, color = ChampagneGold)
                         Text("Vertices: ${res.model.totalVertices}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
                         Text("Triangles: ${res.model.totalTriangles}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        Text("Submeshes: ${res.model.subMeshes.size}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
+                        Text("Submeshes: ${res.model.subMeshes.size} (${res.model.fragmentChildCount} frag parts)", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
                         Text("Materials: ${res.model.materials.size}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
                         Text("Bones: ${res.model.bones.size}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
                         val extTexCount = res.textures?.textures?.size ?: 0
@@ -414,6 +417,41 @@ fun VehicleViewerScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
+                        }
+                    }
+
+                    // Showroom Paint Finish Selector for CAR_PAINT shaders
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Paint",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SteelText
+                        )
+                        ShowroomPaintFinish.entries.forEach { finish ->
+                            val selected = finish == paintFinish
+                            val swatchColor = androidx.compose.ui.graphics.Color(
+                                finish.primaryRgb[0],
+                                finish.primaryRgb[1],
+                                finish.primaryRgb[2]
+                            )
+                            Surface(
+                                onClick = { paintFinish = finish },
+                                shape = CircleShape,
+                                color = swatchColor,
+                                border = BorderStroke(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) ChampagneGold else BrushedTitaniumBorder
+                                ),
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .testTag("paint_finish_${finish.name.lowercase()}")
+                            ) {}
                         }
                     }
 

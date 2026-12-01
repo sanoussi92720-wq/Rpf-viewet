@@ -1,11 +1,53 @@
 package com.example.renderer
 
 enum class CameraPreset(val label: String, val yawDeg: Float, val pitchDeg: Float) {
-    HERO_3_4("3/4 Hero", 38f, 18f),
-    FRONT("Front", 0f, 10f),
-    REAR("Rear", 180f, 12f),
+    HERO_3_4("3/4 Hero", 142f, 18f),
+    FRONT("Front", 180f, 10f),
+    REAR("Rear", 0f, 12f),
     SIDE("Side", 90f, 8f),
-    TOP("Top", 0f, 82f)
+    TOP("Top", 180f, 82f)
+}
+
+enum class ShowroomPaintFinish(
+    val label: String,
+    val primaryRgb: FloatArray,
+    val secondaryRgb: FloatArray
+) {
+    ROSSO_CORSA(
+        label = "Rosso",
+        primaryRgb = floatArrayOf(0.76f, 0.09f, 0.12f),
+        secondaryRgb = floatArrayOf(0.14f, 0.15f, 0.18f)
+    ),
+    TITANIUM_SILVER(
+        label = "Silver",
+        primaryRgb = floatArrayOf(0.70f, 0.74f, 0.80f),
+        secondaryRgb = floatArrayOf(0.16f, 0.17f, 0.20f)
+    ),
+    OBSIDIAN_BLACK(
+        label = "Obsidian",
+        primaryRgb = floatArrayOf(0.08f, 0.09f, 0.11f),
+        secondaryRgb = floatArrayOf(0.22f, 0.24f, 0.28f)
+    ),
+    COBALT_METALLIC(
+        label = "Cobalt",
+        primaryRgb = floatArrayOf(0.09f, 0.28f, 0.68f),
+        secondaryRgb = floatArrayOf(0.14f, 0.15f, 0.18f)
+    ),
+    CHAMPAGNE_GOLD(
+        label = "Champagne",
+        primaryRgb = floatArrayOf(0.78f, 0.62f, 0.30f),
+        secondaryRgb = floatArrayOf(0.15f, 0.15f, 0.17f)
+    ),
+    BRITISH_RACING(
+        label = "Emerald",
+        primaryRgb = floatArrayOf(0.07f, 0.34f, 0.21f),
+        secondaryRgb = floatArrayOf(0.74f, 0.60f, 0.32f)
+    ),
+    PEARL_WHITE(
+        label = "Pearl",
+        primaryRgb = floatArrayOf(0.90f, 0.91f, 0.93f),
+        secondaryRgb = floatArrayOf(0.14f, 0.15f, 0.18f)
+    )
 }
 
 enum class ShowroomBackdrop(

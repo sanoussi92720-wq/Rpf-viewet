@@ -6,19 +6,21 @@ import com.example.rpf.Rpf7Archive
 import com.example.rpf.RpfEncryption
 import com.example.rpf.RpfEntry
 import com.example.rpf.RpfException
-import com.example.rpf.Rsc7Flags
 import com.example.scanner.DlcPackageInspector
 import com.example.scanner.VehicleStatus
+import com.example.yft.VehicleMaterialType
 import com.example.yft.YftDecoder
 import com.example.ytd.BcnDecoder
+import com.example.ytd.DecodedTexture
+import com.example.ytd.DecodedTextureDictionary
 import com.example.ytd.RageTextureFormat
 import com.example.ytd.YtdDecoder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -27,13 +29,19 @@ import java.util.zip.Deflater
 /**
  * End-to-end binary format tests constructing spec-compliant GTA V RPF7 archives,
  * nested vehicles.rpf containers, RSC7 TextureDictionary (.ytd) and FragType (.yft)
- * payloads, and verifying full decoding + error handling across 50-package batches.
+ * payloads (with 16-byte ShaderParameter tables, Skeleton hierarchy, FragTypeChildren),
+ * and verifying full decoding + error handling across 50-package batches.
  */
 class RagePipelineTest {
 
     @Test
-    fun `end to end dlc rpf extraction decodes real yft geometry and ytd textures`() {
-        val yftRsc7 = buildSampleVehicleYftRsc7(texName = "car_body_diff")
+    fun `end to end dlc rpf extraction decodes real yft geometry, frag children, bones, shaders, and ytd textures`() {
+        val yftRsc7 = buildSampleVehicleYftRsc7(
+            texName = "car_body_diff",
+            normalName = "car_body_n",
+            specName = "car_body_s",
+            includeWheelChild = true
+        )
         val ytdRsc7 = buildSampleYtdRsc7(texName = "car_body_diff", width = 8, height = 8)
 
         val vehiclesRpf = buildRpf7Archive(
@@ -81,14 +89,34 @@ class RagePipelineTest {
                     assertEquals(8, tex.height)
                     assertEquals(8 * 8 * 4, tex.rgbaPixels.size)
                     assertNotNull(tex.ddsBytes)
+                    assertFalse("Solid red texture should not be flagged neutral grayscale", tex.isNeutralOrGrayscale)
 
                     val decodedModel = YftDecoder.decode(inner.extractResource(yftEntry), "s18gt")
                     assertEquals(0, decodedModel.activeLod)
-                    assertEquals(1, decodedModel.subMeshes.size)
-                    assertEquals(3, decodedModel.totalVertices)
-                    assertEquals(1, decodedModel.totalTriangles)
+                    assertEquals(1, decodedModel.fragmentChildCount)
+                    assertEquals(2, decodedModel.subMeshes.size) // primary body + wheel_lf FragTypeChild
+                    assertEquals(6, decodedModel.totalVertices)
+                    assertEquals(2, decodedModel.totalTriangles)
+                    assertEquals(2, decodedModel.bones.size)
                     assertEquals(1, decodedModel.materials.size)
-                    assertEquals("car_body_diff", decodedModel.materials[0].diffuseTextureName)
+
+                    val mat = decodedModel.materials[0]
+                    assertEquals(VehicleMaterialType.CAR_PAINT, mat.materialType)
+                    assertEquals("car_body_diff", mat.diffuseTextureName)
+                    assertEquals("car_body_n", mat.normalTextureName)
+                    assertEquals("car_body_s", mat.specularTextureName)
+                    assertNotNull(mat.shaderDiffuseTint)
+                    val tint = mat.shaderDiffuseTint!!
+                    assertEquals(0.2f, tint[0], 0.01f)
+                    assertEquals(0.55f, tint[1], 0.01f)
+                    assertEquals(0.9f, tint[2], 0.01f)
+
+                    // Verify wheel_lf FragTypeChild was placed at Z-up (0.85, 1.35, 0.35) -> Y-up (0.85, 0.35, -1.35)
+                    val wheelSubMesh = decodedModel.subMeshes[1]
+                    assertTrue(wheelSubMesh.name.startsWith("wheel_lf"))
+                    assertEquals(0.85f, wheelSubMesh.interleavedVertices[0] + 1f, 0.02f) // first vert local (-1,0,0) -> -0.15
+                    assertEquals(0.35f, wheelSubMesh.interleavedVertices[1], 0.02f)
+                    assertEquals(-1.35f, wheelSubMesh.interleavedVertices[2], 0.02f)
                 }
             }
         } finally {
@@ -98,7 +126,7 @@ class RagePipelineTest {
 
     @Test
     fun `batch scan of 50 dlc rpf packages skips corrupted and encrypted archives safely`() {
-        val yftRsc7 = buildSampleVehicleYftRsc7("paint_diff")
+        val yftRsc7 = buildSampleVehicleYftRsc7("paint_diff", includeWheelChild = false)
         val ytdRsc7 = buildSampleYtdRsc7("paint_diff", 4, 4)
         val validVehiclesRpf = buildRpf7Archive(
             encryption = RpfEncryption.OPEN.code,
@@ -145,7 +173,7 @@ class RagePipelineTest {
     }
 
     @Test
-    fun `bcn decoder decodes dxt1 dxt5 and bc7 blocks to valid rgba8`() {
+    fun `bcn decoder and texture dictionary merge handle multi-ytd priority and dxgi vs d3dfmt disambiguation`() {
         // DXT1 solid red 4x4 block: c0 = 0xF800 (red), c1 = 0x0000, all indices = 0
         val dxt1 = byteArrayOf(0x00, 0xF8.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         val rgba1 = BcnDecoder.decodeToRgba8(dxt1, 0, 4, 4, RageTextureFormat.DXT1)
@@ -167,6 +195,18 @@ class RagePipelineTest {
         val bc7 = ByteArray(16).apply { this[0] = 0x40 }
         val rgba7 = BcnDecoder.decodeToRgba8(bc7, 0, 4, 4, RageTextureFormat.BC7)
         assertEquals(4 * 4 * 4, rgba7.size)
+
+        // Code 28 disambiguation: stride <= width*2 => A8 (1 bpp), stride >= width*4 => R8G8B8A8
+        assertEquals(RageTextureFormat.A8, RageTextureFormat.fromCode(28u, width = 64, stride = 64))
+        assertEquals(RageTextureFormat.R8G8B8A8, RageTextureFormat.fromCode(28u, width = 64, stride = 256))
+
+        // Merge prefers higher-resolution +hi override
+        val lowRes = DecodedTexture("body_diff", JenkinsHash.hash("body_diff"), 256, 256, 1, RageTextureFormat.DXT1, ByteArray(16))
+        val hiRes = DecodedTexture("body_diff", JenkinsHash.hash("body_diff"), 1024, 1024, 1, RageTextureFormat.DXT5, ByteArray(16))
+        val d1 = DecodedTextureDictionary(mapOf("body_diff" to lowRes), mapOf(lowRes.nameHash to lowRes))
+        val d2 = DecodedTextureDictionary(mapOf("body_diff" to hiRes), mapOf(hiRes.nameHash to hiRes))
+        val merged = d1.mergeWith(d2)
+        assertEquals(1024, merged.find("body_diff.dds")?.width)
     }
 
     @Test(expected = RpfException.InvalidMagic::class)
@@ -334,91 +374,204 @@ class RagePipelineTest {
         return Rsc7Bytes(13, sys.array(), gfx)
     }
 
-    private fun buildSampleVehicleYftRsc7(texName: String): Rsc7Bytes {
-        val sys = ByteBuffer.allocate(0x600).order(ByteOrder.LITTLE_ENDIAN)
+    private fun buildSampleVehicleYftRsc7(
+        texName: String,
+        normalName: String? = null,
+        specName: String? = null,
+        includeWheelChild: Boolean = false
+    ): Rsc7Bytes {
+        val sys = ByteBuffer.allocate(0xC00).order(ByteOrder.LITTLE_ENDIAN)
         val sysBase = 0x50000000L
         val gfxBase = 0x60000000L
 
-        // FragType at 0x000 -> DrawablePointer at 0x30
+        // FragType at 0x000 -> DrawablePointer at +0x30, PhysicsLODGroup at +0xF0
         sys.position(0x30)
-        sys.putLong(sysBase + 0x60)
+        sys.putLong(sysBase + 0x100)
+        if (includeWheelChild) {
+            sys.position(0xF0)
+            sys.putLong(sysBase + 0x700)
+        }
 
-        // Drawable at 0x60 -> ShaderGroup at +0x10, Lod0 at +0x50
-        val drawOff = 0x60
+        // Drawable at 0x100 -> ShaderGroup at +0x10, Skeleton at +0x18, Lod0 at +0x50
+        val drawOff = 0x100
         sys.position(drawOff + 0x10)
-        sys.putLong(sysBase + 0x120) // ShaderGroup
+        sys.putLong(sysBase + 0x180) // ShaderGroup
+        if (includeWheelChild) {
+            sys.putLong(sysBase + 0x500) // Skeleton
+        }
         sys.position(drawOff + 0x50)
-        sys.putLong(sysBase + 0x220) // Lod0 DrawableModels list
+        sys.putLong(sysBase + 0x380) // Lod0 DrawableModels list
 
-        // ShaderGroup at 0x120
-        val sgOff = 0x120
-        sys.position(sgOff + 0x08)
+        // ShaderGroup at 0x180
+        sys.position(0x180 + 0x08)
         sys.putLong(0L) // no embedded TXD
-        sys.putLong(sysBase + 0x150) // Shaders list ptr
+        sys.putLong(sysBase + 0x1A0) // Shaders list ptr
         sys.putShort(1); sys.putShort(1); sys.putInt(0)
-        sys.position(0x150)
-        sys.putLong(sysBase + 0x160) // ShaderFX 0
+        sys.position(0x1A0)
+        sys.putLong(sysBase + 0x1C0) // ShaderFX 0
 
-        // ShaderFX at 0x160 -> paramsPtr at +0x00, paramCount=1 at +0x0C
-        sys.position(0x160)
-        sys.putLong(sysBase + 0x190) // paramsPtr
-        sys.putInt(0x11223344)       // nameHash
-        sys.put(1)                   // paramCount
-        // Param values at 0x190: [valPtr = 0x1A0], types at 0x198: [0 = texture]
-        sys.position(0x190)
-        sys.putLong(sysBase + 0x1A0)
-        sys.put(0)
-        // Texture ref at 0x1A0 -> NamePointer at +0x28
-        sys.position(0x1A0 + 0x28)
-        sys.putLong(sysBase + 0x1E0)
-        sys.position(0x1E0)
-        sys.put(texName.toByteArray(Charsets.UTF_8))
-        sys.put(0)
+        // Build 4 parameters: DiffuseSampler (0), BumpSampler (0), SpecSampler (0), matDiffuseColor (1)
+        data class ParamSpec(val hash: UInt, val type: Int, val dataOff: Int)
+        val params = mutableListOf(
+            ParamSpec(JenkinsHash.hash("DiffuseSampler"), 0, 0x280)
+        )
+        if (normalName != null) params.add(ParamSpec(JenkinsHash.hash("BumpSampler"), 0, 0x2C0))
+        if (specName != null) params.add(ParamSpec(JenkinsHash.hash("SpecSampler"), 0, 0x300))
+        params.add(ParamSpec(JenkinsHash.hash("matDiffuseColor"), 1, 0x340))
 
-        // LodModelsList at 0x220
-        sys.position(0x220)
-        sys.putLong(sysBase + 0x230)
-        sys.putShort(1); sys.putShort(1); sys.putInt(0)
-        sys.position(0x230)
-        sys.putLong(sysBase + 0x240) // DrawableModel 0
+        // ShaderFX at 0x1C0
+        sys.position(0x1C0)
+        sys.putLong(sysBase + 0x200) // paramsPtr
+        sys.putInt(JenkinsHash.hash("vehicle_paint1").toInt())
+        sys.put(params.size.toByte()) // paramCount
+        sys.put(0) // drawBucket
+        sys.putShort(0) // flags
+        sys.putInt(0) // paramSize
+        sys.putInt(JenkinsHash.hash("vehicle_paint1.sps").toInt())
 
-        // DrawableModel at 0x240
-        sys.position(0x240 + 0x08)
-        sys.putLong(sysBase + 0x270) // Geometries ptrs
-        sys.putShort(1); sys.putShort(1); sys.putInt(0)
-        sys.position(0x240 + 0x20)
-        sys.putLong(sysBase + 0x280) // ShaderMapping
-        sys.position(0x270)
-        sys.putLong(sysBase + 0x2A0) // Geometry 0
-        sys.position(0x280)
-        sys.putShort(0)
+        // 16-byte ShaderParameters at 0x200 + uint32 hashes immediately after
+        for ((idx, p) in params.withIndex()) {
+            sys.position(0x200 + idx * 16)
+            sys.put(p.type.toByte())
+            sys.put(0); sys.putShort(0); sys.putInt(0) // 7 pad bytes
+            sys.putLong(sysBase + p.dataOff)
+        }
+        val hashesOff = 0x200 + params.size * 16
+        sys.position(hashesOff)
+        for (p in params) {
+            sys.putInt(p.hash.toInt())
+        }
 
-        // DrawableGeometry at 0x2A0
-        val gOff = 0x2A0
-        sys.position(gOff + 0x18); sys.putLong(sysBase + 0x340) // VertexBuffer
-        sys.position(gOff + 0x38); sys.putLong(sysBase + 0x3A0) // IndexBuffer
-        sys.position(gOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+        // Write TextureRef structs (NamePointer at +0x28)
+        fun writeTexRef(refOff: Int, nameOff: Int, str: String) {
+            sys.position(refOff + 0x28)
+            sys.putLong(sysBase + nameOff)
+            sys.position(nameOff)
+            sys.put(str.toByteArray(Charsets.UTF_8))
+            sys.put(0)
+        }
+        writeTexRef(0x280, 0x350, texName)
+        if (normalName != null) writeTexRef(0x2C0, 0x364, normalName)
+        if (specName != null) writeTexRef(0x300, 0x374, specName)
 
-        // VertexBuffer at 0x340 (stride=32, 3 vertices)
-        val vbOff = 0x340
-        sys.position(vbOff + 0x08); sys.putShort(32)
-        sys.position(vbOff + 0x10); sys.putLong(gfxBase) // Data1Pointer
-        sys.position(vbOff + 0x18); sys.putInt(3)
-        sys.position(vbOff + 0x30); sys.putLong(sysBase + 0x3D0) // VertexDeclaration
+        // matDiffuseColor Vector4 at 0x340
+        sys.position(0x340)
+        sys.putFloat(0.20f); sys.putFloat(0.55f); sys.putFloat(0.90f); sys.putFloat(1.0f)
 
-        // VertexDeclaration at 0x3D0: Pos(0) + Normal(3) + TexCoord0(6) => flags = 0x49
-        sys.position(0x3D0)
-        sys.putInt(0x49)
-        sys.putShort(32)
-        sys.put(0); sys.put(3)
-        // Types nibbles: slot0=6(Float3), slot3=6(Float3), slot6=5(Float2)
-        val types = (6L shl 0) or (6L shl 12) or (5L shl 24)
-        sys.putLong(types)
+        // Helper to write a DrawableModel + Geometry sharing GFX buffer
+        fun writeDrawableModel(
+            lodListOff: Int,
+            modelOff: Int,
+            geomOff: Int,
+            vbOff: Int,
+            ibOff: Int,
+            declOff: Int
+        ) {
+            sys.position(lodListOff)
+            sys.putLong(sysBase + lodListOff + 0x10)
+            sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(lodListOff + 0x10)
+            sys.putLong(sysBase + modelOff)
 
-        // IndexBuffer at 0x3A0
-        val ibOff = 0x3A0
-        sys.position(ibOff + 0x08); sys.putInt(3)
-        sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100) // IndicesPointer
+            sys.position(modelOff + 0x08)
+            sys.putLong(sysBase + modelOff + 0x30)
+            sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(modelOff + 0x20)
+            sys.putLong(sysBase + modelOff + 0x38)
+            sys.position(modelOff + 0x30)
+            sys.putLong(sysBase + geomOff)
+            sys.position(modelOff + 0x38)
+            sys.putShort(0) // shader 0
+
+            sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+            sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+            sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+
+            sys.position(vbOff + 0x08); sys.putShort(32)
+            sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+            sys.position(vbOff + 0x18); sys.putInt(3)
+            sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+
+            sys.position(declOff)
+            sys.putInt(0x49)
+            sys.putShort(32)
+            sys.put(0); sys.put(3)
+            val types = (6L shl 0) or (6L shl 12) or (5L shl 24)
+            sys.putLong(types)
+
+            sys.position(ibOff + 0x08); sys.putInt(3)
+            sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+        }
+
+        // Primary LOD0 model at 0x380..0x4F0
+        writeDrawableModel(
+            lodListOff = 0x380,
+            modelOff = 0x3A0,
+            geomOff = 0x3E0,
+            vbOff = 0x460,
+            ibOff = 0x4A0,
+            declOff = 0x4D0
+        )
+
+        if (includeWheelChild) {
+            // Skeleton at 0x500: BonesPointer at +0x20, BonesCount at +0x5E
+            sys.position(0x500 + 0x20)
+            sys.putLong(sysBase + 0x570)
+            sys.position(0x500 + 0x5E)
+            sys.putShort(2)
+
+            // Bone 0 ("chassis") at 0x570 (64 bytes)
+            fun writeBone(off: Int, tx: Float, ty: Float, tz: Float, parentIdx: Int, boneId: Int, nameOff: Int, name: String) {
+                sys.position(off)
+                sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f) // quat identity
+                sys.putFloat(tx); sys.putFloat(ty); sys.putFloat(tz); sys.putFloat(1f)
+                sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+                sys.putShort(-1) // nextSibling
+                sys.putShort(parentIdx.toShort())
+                sys.putShort(0) // flags
+                sys.putShort(boneId.toShort())
+                sys.putLong(sysBase + nameOff)
+                sys.position(nameOff)
+                sys.put(name.toByteArray(Charsets.US_ASCII)); sys.put(0)
+            }
+            writeBone(0x570, 0f, 0f, 0f, -1, 0, 0x600, "chassis")
+            writeBone(0x5B0, 0.85f, 1.35f, 0.35f, 0, 42, 0x610, "wheel_lf")
+
+            // PhysicsLODGroup at 0x700 -> PhysicsLOD1 at 0x720
+            sys.position(0x700 + 0x10)
+            sys.putLong(sysBase + 0x720)
+
+            // PhysicsLOD1 at 0x720 -> GroupsPtr at +0xC8, ChildrenPtr at +0xD0, counts at +0x114
+            sys.position(0x720 + 0xC8)
+            sys.putLong(sysBase + 0x850)
+            sys.putLong(sysBase + 0x860)
+            sys.position(0x720 + 0x114)
+            sys.put(1); sys.put(1); sys.put(1)
+
+            // Group array & Group 0 at 0x870 (inline ASCII name "wheel_lf")
+            sys.position(0x850); sys.putLong(sysBase + 0x870)
+            sys.position(0x870); sys.put("wheel_lf".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+            // Child array & FragTypeChild at 0x8A0 -> UndamagedEntity Drawable at 0x960
+            sys.position(0x860); sys.putLong(sysBase + 0x8A0)
+            sys.position(0x8A0 + 0x18)
+            sys.putShort(0) // groupIndex
+            sys.putShort(1) // boneIndex
+            sys.position(0x8A0 + 0xA0)
+            sys.putLong(sysBase + 0x960)
+
+            // Child Drawable at 0x960 (no ShaderGroup -> inherits parent material!) -> LOD0 at 0xA50
+            sys.position(0x960 + 0x50)
+            sys.putLong(sysBase + 0xA50)
+            writeDrawableModel(
+                lodListOff = 0xA50,
+                modelOff = 0xA70,
+                geomOff = 0xAB0,
+                vbOff = 0xB30,
+                ibOff = 0xB70,
+                declOff = 0xBA0
+            )
+        }
 
         // Graphics buffer: 3 vertices (3 * 32 = 96 bytes) + 3 u16 indices at +0x100
         val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)

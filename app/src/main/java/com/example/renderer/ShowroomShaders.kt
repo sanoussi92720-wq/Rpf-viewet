@@ -57,9 +57,14 @@ internal object ShowroomShaders {
         uniform vec3 uCameraPos;
         uniform vec4 uBaseColor;
         uniform int uHasTexture;
+        uniform int uHasNormalMap;
+        uniform int uHasSpecMap;
+        uniform int uModulateColor; // 1 = multiply tex * uBaseColor (for detail/neutral paint maps), 0 = pure tex.rgb
         uniform sampler2D uDiffuseMap;
         uniform sampler2D uShadowMap;
-        uniform int uMaterialType; // 0=paint, 1=glass, 2=chrome, 3=rubber, 4=emissive, 5=interior, 6=standard
+        uniform sampler2D uNormalMap;
+        uniform sampler2D uSpecMap;
+        uniform int uMaterialType; // 0=paint, 1=glass, 2=chrome, 3=rubber, 4=emissive, 5=interior, 6=standard, 7=dark_trim
         uniform vec3 uSkyTop;
         uniform vec3 uSkyBottom;
 
@@ -71,94 +76,130 @@ internal object ShowroomShaders {
             if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
                 return 1.0;
             }
-            float bias = 0.0025;
+            float bias = 0.0022;
             float shadow = 0.0;
             vec2 texelSize = 1.0 / vec2(textureSize(uShadowMap, 0));
             for (int x = -1; x <= 1; ++x) {
                 for (int y = -1; y <= 1; ++y) {
                     float pcfDepth = texture(uShadowMap, proj.xy + vec2(x, y) * texelSize).r;
-                    shadow += (proj.z - bias > pcfDepth) ? 0.25 : 1.0;
+                    shadow += (proj.z - bias > pcfDepth) ? 0.30 : 1.0;
                 }
             }
             return shadow / 9.0;
         }
 
+        vec3 perturbNormal(vec3 N, vec3 p, vec2 uv) {
+            vec3 dp1 = dFdx(p);
+            vec3 dp2 = dFdy(p);
+            vec2 duv1 = dFdx(uv);
+            vec2 duv2 = dFdy(uv);
+            vec3 dp2perp = cross(dp2, N);
+            vec3 dp1perp = cross(N, dp1);
+            vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+            vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+            float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-6);
+            vec3 mapN = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+            mapN.xy *= 0.65;
+            return normalize(mat3(T * invmax, B * invmax, N) * mapN);
+        }
+
         vec3 studioEnv(vec3 R) {
             float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-            vec3 base = mix(uSkyBottom * 0.65, uSkyTop * 1.4, up);
-            // Overhead softbox strips
-            float strip1 = smoothstep(0.86, 0.96, R.y) * smoothstep(0.35, 0.0, abs(R.x));
-            float strip2 = smoothstep(0.75, 0.90, R.y) * smoothstep(0.18, 0.0, abs(abs(R.x) - 0.55));
-            float horizonGlow = pow(1.0 - abs(R.y), 4.0) * 0.35;
-            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 1.15 + strip2 * 0.85) + vec3(horizonGlow);
+            vec3 base = mix(uSkyBottom * 0.60, uSkyTop * 1.45, up);
+            float strip1 = smoothstep(0.84, 0.96, R.y) * smoothstep(0.36, 0.0, abs(R.x));
+            float strip2 = smoothstep(0.72, 0.90, R.y) * smoothstep(0.20, 0.0, abs(abs(R.x) - 0.55));
+            float horizonGlow = pow(1.0 - abs(R.y), 4.0) * 0.30;
+            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 1.2 + strip2 * 0.85) + vec3(horizonGlow);
         }
 
         void main() {
             vec3 N = normalize(vNormal);
-            vec3 V = normalize(uCameraPos - vWorldPos);
             if (!gl_FrontFacing) N = -N;
+            if (uHasNormalMap == 1) {
+                N = perturbNormal(N, vWorldPos, vTexCoord);
+            }
+            vec3 V = normalize(uCameraPos - vWorldPos);
 
             vec4 tex = (uHasTexture == 1) ? texture(uDiffuseMap, vTexCoord) : vec4(1.0);
-            vec3 albedo = (uHasTexture == 1) ? tex.rgb : uBaseColor.rgb;
-            float alpha = (uHasTexture == 1) ? tex.a * uBaseColor.a : uBaseColor.a;
+            vec3 albedo;
+            if (uHasTexture == 1) {
+                albedo = (uModulateColor == 1) ? (tex.rgb * uBaseColor.rgb) : tex.rgb;
+            } else {
+                albedo = uBaseColor.rgb;
+            }
+            float alpha = (uHasTexture == 1) ? (tex.a * uBaseColor.a) : uBaseColor.a;
+
+            if (uMaterialType != 1 && alpha < 0.08) {
+                discard;
+            }
+
+            float specMapVal = (uHasSpecMap == 1) ? texture(uSpecMap, vTexCoord).g : 1.0;
 
             float roughness = 0.45;
-            float metallic = 0.1;
+            float metallic = 0.12;
             float clearcoat = 0.0;
 
             if (uMaterialType == 0) { // Car paint
-                roughness = 0.18;
-                metallic = 0.35;
-                clearcoat = 0.9;
+                roughness = 0.16;
+                metallic = 0.38;
+                clearcoat = 0.95;
             } else if (uMaterialType == 1) { // Glass
-                roughness = 0.06;
-                metallic = 0.1;
+                roughness = 0.05;
+                metallic = 0.10;
                 clearcoat = 1.0;
-                alpha = clamp(alpha, 0.28, 0.65);
-            } else if (uMaterialType == 2) { // Chrome
-                roughness = 0.09;
+                alpha = clamp(alpha, 0.26, 0.68);
+            } else if (uMaterialType == 2) { // Chrome / alloy
+                roughness = 0.08;
                 metallic = 0.95;
-                clearcoat = 0.7;
+                clearcoat = 0.75;
             } else if (uMaterialType == 3) { // Tire rubber
-                roughness = 0.85;
+                roughness = 0.84;
                 metallic = 0.0;
             } else if (uMaterialType == 5) { // Interior
                 roughness = 0.65;
-                metallic = 0.05;
+                metallic = 0.04;
+            } else if (uMaterialType == 7) { // Dark trim / shuts / grille
+                roughness = 0.55;
+                metallic = 0.15;
             }
 
-            vec3 L1 = normalize(vec3(0.45, 0.88, 0.38)); // Key light
-            vec3 L2 = normalize(vec3(-0.75, 0.40, -0.55)); // Cool rim light
+            if (uHasSpecMap == 1) {
+                roughness = clamp(roughness + (1.0 - specMapVal) * 0.35, 0.05, 0.95);
+            }
+
+            vec3 L1 = normalize(vec3(0.45, 0.88, 0.38)); // Key overhead
+            vec3 L2 = normalize(vec3(-0.75, 0.42, -0.55)); // Cool fill/rim
+            vec3 L3 = normalize(vec3(0.15, 0.25, -0.95)); // Front fill
             vec3 H1 = normalize(L1 + V);
             vec3 H2 = normalize(L2 + V);
 
             float ndl1 = max(dot(N, L1), 0.0);
             float ndl2 = max(dot(N, L2), 0.0);
+            float ndl3 = max(dot(N, L3), 0.0);
             float ndv = max(dot(N, V), 0.001);
 
             float shadow = calcShadow(vShadowCoord);
 
-            float shininess = mix(128.0, 8.0, roughness);
-            float spec1 = pow(max(dot(N, H1), 0.0), shininess) * mix(0.25, 1.4, 1.0 - roughness);
-            float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.7) * 0.45;
+            float shininess = mix(140.0, 8.0, roughness);
+            float spec1 = pow(max(dot(N, H1), 0.0), shininess) * mix(0.22, 1.45, 1.0 - roughness) * specMapVal;
+            float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.7) * 0.42 * specMapVal;
 
-            float fresnel = pow(1.0 - ndv, 4.5);
+            float fresnel = pow(1.0 - ndv, 4.2);
             vec3 R = reflect(-V, N);
             vec3 env = studioEnv(R);
 
-            vec3 diffuse = albedo * (0.28 + 0.75 * ndl1 * shadow + 0.25 * ndl2);
+            vec3 diffuse = albedo * (0.30 + 0.72 * ndl1 * shadow + 0.24 * ndl2 + 0.18 * ndl3);
             vec3 specColor = mix(vec3(1.0), albedo, metallic);
             vec3 specular = specColor * (spec1 * shadow + spec2);
-            vec3 reflection = env * mix(0.08, 0.85, max(metallic, clearcoat * fresnel));
+            vec3 reflection = env * mix(0.06, 0.85, max(metallic, clearcoat * fresnel)) * mix(0.5, 1.0, specMapVal);
 
             vec3 color = diffuse * (1.0 - metallic * 0.55) + specular + reflection;
-            if (uMaterialType == 4) { // Emissive light
-                color += albedo * 0.55;
+            if (uMaterialType == 4) { // Emissive lights & dials
+                color += albedo * 0.65;
             }
 
-            // Subtle tone mapping + gamma
-            color = color / (color + vec3(0.85));
-            color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.1));
+            color = color / (color + vec3(0.88));
+            color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.15));
             fragColor = vec4(color, alpha);
         }
     """.trimIndent()

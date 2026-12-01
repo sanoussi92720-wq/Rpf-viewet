@@ -118,6 +118,7 @@ fun Vehicle3DViewport(
     model: DecodedVehicleModel,
     textures: DecodedTextureDictionary?,
     backdrop: ShowroomBackdrop,
+    paintFinish: ShowroomPaintFinish,
     autoRotate: Boolean,
     rendererHolder: (VehicleGlRenderer) -> Unit,
     onThumbnailCaptured: (Bitmap) -> Unit,
@@ -138,6 +139,10 @@ fun Vehicle3DViewport(
 
     LaunchedEffect(backdrop) {
         renderer.backdrop = backdrop
+    }
+
+    LaunchedEffect(paintFinish) {
+        renderer.paintFinish = paintFinish
     }
 
     LaunchedEffect(autoRotate) {

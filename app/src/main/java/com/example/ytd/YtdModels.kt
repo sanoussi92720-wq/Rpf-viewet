@@ -1,5 +1,7 @@
 package com.example.ytd
 
+import com.example.rpf.JenkinsHash
+
 enum class RageTextureFormat(val code: UInt, val label: String) {
     DXT1(0x31545844u, "DXT1 (BC1)"),
     DXT3(0x33545844u, "DXT3 (BC2)"),
@@ -9,20 +11,44 @@ enum class RageTextureFormat(val code: UInt, val label: String) {
     BC4U(0x55344342u, "BC4U"),
     BC5U(0x55354342u, "BC5U"),
     BC7(0x37435844u, "BC7 (BPTC)"),
+    BC7_FOURCC(0x20374342u, "BC7 (BPTC)"),
+    DXT7(0x37545844u, "DXT7 (BC7)"),
     DX10(0x30315844u, "DX10"),
+    DXGI_BC1_UNORM(71u, "BC1_UNORM"),
+    DXGI_BC1_SRGB(72u, "BC1_SRGB"),
+    DXGI_BC2_UNORM(74u, "BC2_UNORM"),
+    DXGI_BC2_SRGB(75u, "BC2_SRGB"),
+    DXGI_BC3_UNORM(77u, "BC3_UNORM"),
+    DXGI_BC3_SRGB(78u, "BC3_SRGB"),
+    DXGI_BC4_UNORM(80u, "BC4_UNORM"),
+    DXGI_BC4_SNORM(81u, "BC4_SNORM"),
+    DXGI_BC5_UNORM(83u, "BC5_UNORM"),
+    DXGI_BC5_SNORM(84u, "BC5_SNORM"),
     DXGI_BC7_UNORM(98u, "BC7_UNORM"),
     DXGI_BC7_SRGB(99u, "BC7_SRGB"),
     A8R8G8B8(21u, "A8R8G8B8"),
     X8R8G8B8(22u, "X8R8G8B8"),
+    R5G6B5(23u, "R5G6B5"),
+    A1R5G5B5(25u, "A1R5G5B5"),
+    A8B8G8R8(32u, "A8B8G8R8"),
+    X8B8G8R8(33u, "X8B8G8R8"),
+    DXGI_B8G8R8A8_UNORM(87u, "B8G8R8A8_UNORM"),
+    DXGI_B8G8R8A8_SRGB(91u, "B8G8R8A8_SRGB"),
     R8G8B8A8(28u, "R8G8B8A8"),
     R8G8B8A8_SRGB(29u, "R8G8B8A8_SRGB"),
     A8(65u, "A8"),
+    R8(61u, "R8"),
     L8(50u, "L8"),
     UNKNOWN(0u, "Unsupported");
 
     companion object {
-        fun fromCode(code: UInt): RageTextureFormat =
-            entries.firstOrNull { it.code == code } ?: UNKNOWN
+        fun fromCode(code: UInt, width: Int = 0, stride: Int = 0): RageTextureFormat {
+            // Disambiguate code 28: D3DFMT_A8 (1 bpp) vs DXGI_FORMAT_R8G8B8A8_UNORM (4 bpp)
+            if (code == 28u && width > 0 && stride > 0 && stride <= width * 2) {
+                return A8
+            }
+            return entries.firstOrNull { it.code == code } ?: UNKNOWN
+        }
     }
 }
 
@@ -34,7 +60,8 @@ data class DecodedTexture(
     val mipLevels: Int,
     val format: RageTextureFormat,
     val rgbaPixels: ByteArray,
-    val ddsBytes: ByteArray? = null
+    val ddsBytes: ByteArray? = null,
+    val isNeutralOrGrayscale: Boolean = false
 )
 
 data class DecodedTextureDictionary(
@@ -43,8 +70,39 @@ data class DecodedTextureDictionary(
     val warnings: List<String> = emptyList()
 ) {
     fun find(nameOrHash: String): DecodedTexture? {
-        val clean = nameOrHash.lowercase().substringBeforeLast('.')
-        return textures[clean]
+        val clean = normalizeKey(nameOrHash)
+        if (clean.isEmpty()) return null
+        return textures[clean] ?: texturesByHash[JenkinsHash.hash(clean)]
+    }
+
+    fun findByHash(hash: UInt): DecodedTexture? = texturesByHash[hash]
+
+    fun mergeWith(overrideDict: DecodedTextureDictionary): DecodedTextureDictionary {
+        val mergedByName = LinkedHashMap<String, DecodedTexture>(textures)
+        val mergedByHash = LinkedHashMap<UInt, DecodedTexture>(texturesByHash)
+        for ((k, tex) in overrideDict.textures) {
+            val existing = mergedByName[k]
+            if (existing == null || (tex.width * tex.height >= existing.width * existing.height)) {
+                mergedByName[k] = tex
+                mergedByHash[tex.nameHash] = tex
+            }
+        }
+        return DecodedTextureDictionary(
+            textures = mergedByName,
+            texturesByHash = mergedByHash,
+            warnings = (warnings + overrideDict.warnings).distinct()
+        )
+    }
+
+    companion object {
+        fun normalizeKey(raw: String): String {
+            return raw.trim()
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+                .substringAfterLast(':')
+                .substringBeforeLast('.')
+                .lowercase()
+        }
     }
 }
 
