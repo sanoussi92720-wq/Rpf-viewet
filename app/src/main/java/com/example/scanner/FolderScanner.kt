@@ -29,7 +29,7 @@ class FolderScanner(private val context: Context) {
     )
 
     fun scanFolderTree(treeUri: Uri, aesKey: ByteArray? = null): Flow<ScanProgress> = flow {
-        emit(ScanProgress("Indexing folders...", 0, 0, 0, 0))
+        emit(ScanProgress("جاري فحص المجلدات...", 0, 0, 0, 0))
         val discovered = discoverRpfFilesInTree(treeUri)
         val total = discovered.size
         val allResults = mutableListOf<ScannedVehicleCandidate>()
@@ -88,7 +88,7 @@ class FolderScanner(private val context: Context) {
 
         emit(
             ScanProgress(
-                currentLabel = "Scan complete",
+                currentLabel = "اكتمل الفحص",
                 discoveredRpfCount = total,
                 scannedRpfCount = total,
                 vehiclesDetected = allResults.size,

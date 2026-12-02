@@ -59,7 +59,9 @@ data class ModelDiagnostics(
     val loadedTextureNames: List<String> = emptyList(),
     val missingTextureNames: List<String> = emptyList(),
     val failedPartDetails: List<String> = emptyList(),
-    val sourceModelFile: String = ""
+    val sourceModelFile: String = "",
+    val fragmentPartNames: List<String> = emptyList(),
+    val materialDiagnostics: List<String> = emptyList()
 )
 
 data class DecodedVehicleModel(

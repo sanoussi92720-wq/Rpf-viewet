@@ -7,18 +7,18 @@ import com.example.rpf.SeekableSource
 import java.io.File
 
 enum class VehicleStatus(val label: String, val isPreviewAvailable: Boolean) {
-    READY("Ready to Preview", true),
-    DECODED("3D Model Ready", true),
-    CACHED("Cached Offline", true),
-    MISSING_VEHICLES_RPF("Missing vehicles.rpf", false),
-    MISSING_YFT("Missing YFT Model", false),
-    MISSING_YTD("Missing YTD (Geometry Only)", true),
-    UNSUPPORTED_YFT("Unsupported YFT Version", false),
-    UNSUPPORTED_TEXTURE("Unsupported Texture Format", true),
-    ENCRYPTED_ARCHIVE("Encrypted Archive", false),
-    CORRUPTED_ARCHIVE("Corrupted RPF Archive", false),
-    DECODE_FAILED("Model Decode Failed", false),
-    OUT_OF_MEMORY("Insufficient Memory", false)
+    READY("جاهز للعرض", true),
+    DECODED("نموذج جاهز", true),
+    CACHED("محفوظ محلياً", true),
+    MISSING_VEHICLES_RPF("ملف vehicles.rpf مفقود", false),
+    MISSING_YFT("نموذج YFT مفقود", false),
+    MISSING_YTD("بدون خامات YTD", true),
+    UNSUPPORTED_YFT("إصدار YFT غير مدعوم", false),
+    UNSUPPORTED_TEXTURE("صيغة خامات غير مدعومة", true),
+    ENCRYPTED_ARCHIVE("أرشيف مشفر", false),
+    CORRUPTED_ARCHIVE("أرشيف RPF تالف", false),
+    DECODE_FAILED("فشل فك النموذج", false),
+    OUT_OF_MEMORY("الذاكرة غير كافية", false)
 }
 
 data class ScannedVehicleCandidate(

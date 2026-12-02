@@ -112,6 +112,7 @@ object BcnDecoder {
             RageTextureFormat.R5G6B5, RageTextureFormat.DXGI_B5G6R5_UNORM,
             RageTextureFormat.X1R5G5B5, RageTextureFormat.A1R5G5B5, RageTextureFormat.DXGI_B5G5R5A1_UNORM,
             RageTextureFormat.A4R4G4B4, RageTextureFormat.A8L8, RageTextureFormat.V8U8 -> w * h * 2
+            RageTextureFormat.R8G8B8 -> w * h * 3
             RageTextureFormat.A8, RageTextureFormat.R8, RageTextureFormat.L8 -> w * h
             RageTextureFormat.UNKNOWN -> 0
         }
@@ -158,6 +159,18 @@ object BcnDecoder {
                     out[d + 1] = data[s + 1]
                     out[d + 2] = data[s]
                     out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                }
+            }
+
+            RageTextureFormat.R8G8B8 -> {
+                val count = (width * height).coerceAtMost((data.size - offset) / 3)
+                for (i in 0 until count) {
+                    val s = offset + i * 3
+                    val d = i * 4
+                    out[d] = data[s + 2]
+                    out[d + 1] = data[s + 1]
+                    out[d + 2] = data[s]
+                    out[d + 3] = 0xFF.toByte()
                 }
             }
 

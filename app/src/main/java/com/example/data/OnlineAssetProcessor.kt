@@ -44,7 +44,7 @@ class OnlineAssetProcessor {
         if (serverUrl.isBlank() || (!serverUrl.startsWith("https://") && !serverUrl.startsWith("http://"))) {
             onState(
                 OnlineProcessState.Failed(
-                    "No valid Online Processing Server URL configured in Settings."
+                    "لم يتم إدخال رابط صالح لخادم التحويل في الإعدادات."
                 )
             )
             return@withContext
@@ -73,7 +73,7 @@ class OnlineAssetProcessor {
             onState(OnlineProcessState.ProcessingRemote)
             val response = client.newCall(req).execute()
             if (!response.isSuccessful) {
-                onState(OnlineProcessState.Failed("Server returned HTTP ${response.code}: ${response.message}"))
+                onState(OnlineProcessState.Failed("استجاب الخادم بخطأ HTTP ${response.code}"))
                 return@withContext
             }
 
@@ -82,7 +82,7 @@ class OnlineAssetProcessor {
             val yftUrl = json.optString("yftUrl", "")
             val ytdUrl = json.optString("ytdUrl", "")
             if (yftUrl.isBlank()) {
-                onState(OnlineProcessState.Failed("Server response did not include a converted YFT download URL"))
+                onState(OnlineProcessState.Failed("لم يتضمن رد الخادم رابط تنزيل نموذج YFT"))
                 return@withContext
             }
 
@@ -98,7 +98,7 @@ class OnlineAssetProcessor {
 
             onState(OnlineProcessState.Completed(yftOut, ytdOut))
         } catch (e: Exception) {
-            onState(OnlineProcessState.Failed(e.message ?: "Online processing request failed"))
+            onState(OnlineProcessState.Failed(e.message ?: "فشلت عملية المعالجة عبر الخادم"))
         }
     }
 

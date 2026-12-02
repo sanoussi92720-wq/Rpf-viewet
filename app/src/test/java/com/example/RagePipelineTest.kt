@@ -527,6 +527,179 @@ class RagePipelineTest {
         }
     }
 
+    @Test
+    fun `frag decoder recovers children when b115 exceeds b114, packed GroupNames, duplicate groups, wheel mirror, dark tint, and placeholder deprioritization`() {
+        val sys = ByteBuffer.allocate(0x2000).order(ByteOrder.LITTLE_ENDIAN)
+        val sysBase = 0x50000000L
+        val gfxBase = 0x60000000L
+
+        // FragType root -> Drawable at +0x30, PhysicsLODGroup at +0xF0
+        sys.position(0x30); sys.putLong(sysBase + 0x100)
+        sys.position(0xF0); sys.putLong(sysBase + 0x800)
+
+        // Drawable at 0x100 -> ShaderGroup +0x10, Skeleton +0x18, Lod0 +0x50
+        sys.position(0x100 + 0x10); sys.putLong(sysBase + 0x180); sys.putLong(sysBase + 0x600)
+        sys.position(0x100 + 0x50); sys.putLong(sysBase + 0x480)
+
+        // ShaderGroup at 0x180 with 1 ShaderFX at 0x1C0
+        sys.position(0x180 + 0x08); sys.putLong(0L); sys.putLong(sysBase + 0x1A0); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x1A0); sys.putLong(sysBase + 0x1C0)
+
+        // ShaderFX: DiffuseSampler -> "vehicle_generic_smallspec", LiverySampler -> "wave_fairing_diff", matDiffuseColor -> dark black (0.01,0.01,0.01,1)
+        val paramCount = 3
+        val paramDataSize = paramCount * 16 + 16
+        val paramSize = paramDataSize + paramCount * 4
+        sys.position(0x1C0)
+        sys.putLong(sysBase + 0x200)
+        sys.putInt(JenkinsHash.hash("vehicle_paint1_enveff_livery").toInt())
+        sys.put(paramCount.toByte())
+        sys.put(0)
+        sys.putShort(0)
+        sys.putShort(paramSize.toShort())
+        sys.putShort(paramDataSize.toShort())
+        sys.putInt(0)
+        sys.putInt(JenkinsHash.hash("vehicle_paint1_enveff_livery.sps").toInt())
+
+        // Param 0: DiffuseSampler (placeholder smallspec)
+        sys.position(0x200); sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x2B0)
+        // Param 1: LiverySampler (real diffuse livery)
+        sys.position(0x210); sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x300)
+        // Param 2: matDiffuseColor -> inline Vector4 at 0x230
+        sys.position(0x220); sys.put(1); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x230)
+        sys.position(0x230); sys.putFloat(0.01f); sys.putFloat(0.01f); sys.putFloat(0.01f); sys.putFloat(1.0f)
+        // ParameterHashes at 0x240
+        sys.position(0x240)
+        sys.putInt(JenkinsHash.hash("DiffuseSampler").toInt())
+        sys.putInt(JenkinsHash.hash("LiverySampler").toInt())
+        sys.putInt(JenkinsHash.hash("matDiffuseColor").toInt())
+
+        // TextureRef 0: +0x20 NamePointer fallback -> "vehicle_generic_smallspec"
+        sys.position(0x2B0 + 0x20); sys.putLong(sysBase + 0x360)
+        sys.position(0x360); sys.put("vehicle_generic_smallspec".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        // TextureRef 1: +0x28 NamePointer -> "wave_fairing_diff"
+        sys.position(0x300 + 0x28); sys.putLong(sysBase + 0x390)
+        sys.position(0x390); sys.put("wave_fairing_diff".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        fun writeModel(lodOff: Int, modelOff: Int, geomOff: Int, vbOff: Int, ibOff: Int, declOff: Int) {
+            sys.position(lodOff); sys.putLong(sysBase + lodOff + 0x10); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(lodOff + 0x10); sys.putLong(sysBase + modelOff)
+            sys.position(modelOff + 0x08); sys.putLong(sysBase + modelOff + 0x30); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(modelOff + 0x20); sys.putLong(sysBase + modelOff + 0x38)
+            sys.position(modelOff + 0x30); sys.putLong(sysBase + geomOff)
+            sys.position(modelOff + 0x38); sys.putShort(0)
+            sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+            sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+            sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+            sys.position(vbOff + 0x08); sys.putShort(32)
+            sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+            sys.position(vbOff + 0x18); sys.putInt(3)
+            sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+            sys.position(declOff); sys.putInt(0x49); sys.putShort(32); sys.put(0); sys.put(3)
+            sys.putLong((6L shl 0) or (6L shl 12) or (5L shl 24))
+            sys.position(ibOff + 0x08); sys.putInt(3)
+            sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+        }
+        writeModel(0x480, 0x4A0, 0x4E0, 0x560, 0x5A0, 0x5D0)
+
+        // Skeleton at 0x600 (0x60 bytes): 4 bones at 0x660 (chassis, forks, wheel_lf, wheel_rf)
+        sys.position(0x600 + 0x20); sys.putLong(sysBase + 0x660)
+        sys.position(0x600 + 0x5E); sys.putShort(4)
+        fun writeBone80(off: Int, tx: Float, ty: Float, tz: Float, parent: Int, boneId: Int, nameOff: Int, name: String) {
+            sys.position(off)
+            sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+            sys.putFloat(tx); sys.putFloat(ty); sys.putFloat(tz); sys.putFloat(1f)
+            sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+            sys.putShort(-1); sys.putShort(parent.toShort()); sys.putShort(0); sys.putShort(0)
+            sys.putLong(sysBase + nameOff)
+            sys.putShort(0); sys.putShort(boneId.toShort())
+            sys.position(nameOff); sys.put(name.toByteArray(Charsets.US_ASCII)); sys.put(0)
+        }
+        writeBone80(0x660, 0f, 0f, 0f, -1, 0, 0x7A0, "chassis")
+        writeBone80(0x6B0, 0f, 0.5f, 0.3f, 0, 10, 0x7B0, "forks")
+        writeBone80(0x700, -0.8f, 1.2f, 0.3f, 0, 20, 0x7C0, "wheel_lf")
+        writeBone80(0x750, 0.8f, 1.2f, 0.3f, 0, 21, 0x7D0, "wheel_rf")
+
+        // PhysicsLODGroup at 0x800 -> PhysicsLOD1 at 0x820
+        sys.position(0x800 + 0x10); sys.putLong(sysBase + 0x820)
+        sys.position(0x820 + 0xC8); sys.putLong(sysBase + 0x950); sys.putLong(sysBase + 0x970) // GroupsPtr, ChildrenPtr
+        sys.position(0x820 + 0xF0); sys.putLong(sysBase + 0xA00) // GroupNamesPointer -> packed contiguous strings!
+        // Put +0x114 = 1 (smaller!) and +0x115 = 3 (actual ChildrenCount!) and +0x116 = 3 (GroupsCount!)
+        sys.position(0x820 + 0x114); sys.put(1); sys.put(3); sys.put(3)
+
+        // Packed null-terminated GroupNames at 0xA00 (not char**!)
+        sys.position(0xA00)
+        sys.put("extra_part".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        sys.put("wheel_lf".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        sys.put("wheel_rf".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        // Groups array at 0x950 (empty inline strings so packed GroupNamesPointer at +0xF0 is exercised)
+        sys.position(0x950); sys.putLong(sysBase + 0xA80); sys.putLong(sysBase + 0xB00); sys.putLong(sysBase + 0xB80)
+
+        // Children array at 0x970 (3 children: [0]=group 0 bone 10, [1]=group 1 bone 20 wheel_lf, [2]=group 2 bone 21 wheel_rf null drawable)
+        sys.position(0x970); sys.putLong(sysBase + 0xC00); sys.putLong(sysBase + 0xCE0); sys.putLong(sysBase + 0xDC0)
+
+        sys.position(0xC00 + 0x18); sys.putShort(0); sys.putShort(10)
+        sys.position(0xC00 + 0xA0); sys.putLong(sysBase + 0xE80)
+        sys.position(0xE80 + 0x50); sys.putLong(sysBase + 0xF20)
+        writeModel(0xF20, 0xF40, 0xF80, 0x1000, 0x1040, 0x1070)
+
+        sys.position(0xCE0 + 0x18); sys.putShort(1); sys.putShort(20)
+        sys.position(0xCE0 + 0xA0); sys.putLong(sysBase + 0x1100)
+        sys.position(0x1100 + 0x50); sys.putLong(sysBase + 0x11A0)
+        writeModel(0x11A0, 0x11C0, 0x1200, 0x1280, 0x12C0, 0x12F0)
+
+        // Child 2: wheel_rf with null UndamagedEntity -> instanced from wheel_lf and X-mirrored + winding flipped!
+        sys.position(0xDC0 + 0x18); sys.putShort(2); sys.putShort(21)
+        sys.position(0xDC0 + 0xA0); sys.putLong(0L)
+
+        // GFX buffer: first vertex at local (0.2, 0, 0) -> on wheel_lf X = -0.6, on wheel_rf mirrored X = +0.6 (not +1.0!)
+        val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        val verts = arrayOf(
+            floatArrayOf(0.2f, 0f, 0f, 1f, 0f, 0f, 0f, 0f),
+            floatArrayOf(0.5f, 0f, 0f, 1f, 0f, 0f, 1f, 0f),
+            floatArrayOf(0.2f, 0.5f, 0f, 1f, 0f, 0f, 0f, 1f)
+        )
+        for (v in verts) v.forEach { gfx.putFloat(it) }
+        gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+        val built = Rsc7Bytes(162, sys.array(), gfx.array())
+        val payload = com.example.rpf.Rsc7Payload(
+            com.example.rpf.Rsc7Header(Rpf7Archive.RSC7_MAGIC, 162, built.sysFlags, built.gfxFlags, sys.capacity(), gfx.capacity()),
+            sys.array(),
+            gfx.array()
+        )
+        val decoded = YftDecoder.decode(payload, "110i2019")
+
+        // All 3 frag children + primary body decoded even though b114 == 1 and b115 == 3
+        assertEquals(4, decoded.subMeshes.size)
+        assertEquals(0, decoded.diagnostics.failedOrUnsupportedParts)
+        assertTrue(decoded.diagnostics.fragmentPartNames.contains("extra_part"))
+        assertTrue(decoded.diagnostics.fragmentPartNames.contains("wheel_lf"))
+        assertTrue(decoded.diagnostics.fragmentPartNames.contains("wheel_rf"))
+
+        // Generic placeholder smallspec deprioritized behind real LiverySampler texture, and dark black tint retained
+        val mat = decoded.materials[0]
+        assertEquals(VehicleMaterialType.CAR_PAINT, mat.materialType)
+        assertEquals("wave_fairing_diff", mat.diffuseTextureName)
+        assertNotNull(mat.shaderDiffuseTint)
+        assertEquals(0.01f, mat.shaderDiffuseTint!![0], 0.001f)
+
+        // wheel_rf X mirrored: -0.2 + 0.8 = 0.6, and triangle winding flipped (0, 2, 1)
+        val wheelRf = decoded.subMeshes.first { it.name.startsWith("wheel_rf") }
+        assertEquals(0.6f, wheelRf.interleavedVertices[0], 0.01f)
+        assertEquals(0, wheelRf.indices[0])
+        assertEquals(2, wheelRf.indices[1])
+        assertEquals(1, wheelRf.indices[2])
+
+        // Verify R8G8B8 (20) 3-byte BGR -> RGBA8 decoding
+        val bgr = byteArrayOf(0x11, 0x22, 0x33)
+        val rgba = BcnDecoder.decodeToRgba8(bgr, 0, 1, 1, RageTextureFormat.R8G8B8)
+        assertEquals(0x33, rgba[0].toInt() and 0xFF)
+        assertEquals(0x22, rgba[1].toInt() and 0xFF)
+        assertEquals(0x11, rgba[2].toInt() and 0xFF)
+        assertEquals(0xFF, rgba[3].toInt() and 0xFF)
+    }
+
     // --- Test Binary Builders for Spec-Compliant RPF7 / RSC7 ---
 
     private sealed class RpfPayload {

@@ -35,11 +35,21 @@ class Rpf7Archive private constructor(
     }
 
     fun extractBinary(entry: RpfEntry.BinaryFile): ByteArray {
+        val rawSizeOnDisk = if (entry.compressedSize == 0xFFFFFF || entry.compressedSize <= 0) {
+            if (entry.isCompressed) {
+                (source.size - entry.fileOffsetBytes).coerceAtMost(128L * 1024L * 1024L).toInt()
+            } else {
+                entry.uncompressedSize.coerceAtMost(128L * 1024L * 1024L).toInt()
+            }
+        } else {
+            entry.compressedSize
+        }
+
         if (entry.encryptionType != 0) {
             when (header.encryption) {
                 RpfEncryption.AES -> {
                     val key = aesKey ?: throw RpfException.EncryptedArchive(RpfEncryption.AES)
-                    val raw = source.readAt(entry.fileOffsetBytes, entry.compressedSize.takeIf { it > 0 } ?: entry.uncompressedSize.toInt())
+                    val raw = source.readAt(entry.fileOffsetBytes, rawSizeOnDisk)
                     val decrypted = decryptAesEcb(raw, key)
                     return if (entry.isCompressed) inflateRaw(decrypted, entry.uncompressedSize.toInt()) else decrypted
                 }
@@ -49,7 +59,7 @@ class Rpf7Archive private constructor(
         }
 
         return if (entry.isCompressed) {
-            val raw = source.readAt(entry.fileOffsetBytes, entry.compressedSize)
+            val raw = source.readAt(entry.fileOffsetBytes, rawSizeOnDisk)
             if (raw.isEmpty()) throw RpfException.CorruptedArchive("Empty compressed payload for ${entry.path}")
             inflateRaw(raw, entry.uncompressedSize.toInt().coerceAtLeast(raw.size * 2))
         } else {
@@ -71,15 +81,26 @@ class Rpf7Archive private constructor(
             throw RpfException.CorruptedArchive("Resource entry offset out of bounds: ${entry.path}")
         }
 
-        val rawChunk = source.readAt(entry.fileOffsetBytes, maxOnDisk)
+        var rawChunk = source.readAt(entry.fileOffsetBytes, maxOnDisk)
         if (rawChunk.size < 16) {
             throw RpfException.CorruptedArchive("Resource entry truncated (<16 bytes): ${entry.path}")
         }
 
-        val hasRsc7Magic = rawChunk[0] == 'R'.code.toByte() &&
-            rawChunk[1] == 'S'.code.toByte() &&
-            rawChunk[2] == 'C'.code.toByte() &&
-            rawChunk[3] == '7'.code.toByte()
+        fun hasRsc7Header(buf: ByteArray): Boolean =
+            buf.size >= 16 &&
+                buf[0] == 'R'.code.toByte() &&
+                buf[1] == 'S'.code.toByte() &&
+                buf[2] == 'C'.code.toByte() &&
+                buf[3] == '7'.code.toByte()
+
+        var hasRsc7Magic = hasRsc7Header(rawChunk)
+        if (!hasRsc7Magic && header.encryption == RpfEncryption.AES && aesKey != null) {
+            val maybeDecrypted = decryptAesEcb(rawChunk, aesKey)
+            if (hasRsc7Header(maybeDecrypted)) {
+                rawChunk = maybeDecrypted
+                hasRsc7Magic = true
+            }
+        }
 
         val headerBuf = ByteBuffer.wrap(rawChunk, 0, 16).order(ByteOrder.LITTLE_ENDIAN)
         val rscHeader: Rsc7Header
@@ -119,10 +140,18 @@ class Rpf7Archive private constructor(
                 expectedSize = expectedTotal.coerceAtLeast(compressedSlice.size * 2)
             )
         } catch (inflateErr: Exception) {
-            if (expectedTotal > 0 && compressedSlice.size >= expectedTotal) {
-                compressedSlice
-            } else {
-                throw inflateErr
+            val key = aesKey
+            val aesDecrypted = if (header.encryption == RpfEncryption.AES && key != null) {
+                runCatching {
+                    val dec = decryptAesEcb(compressedSlice, key)
+                    inflateRaw(dec, expectedTotal.coerceAtLeast(dec.size * 2))
+                }.getOrNull()
+            } else null
+
+            when {
+                aesDecrypted != null -> aesDecrypted
+                expectedTotal > 0 && compressedSlice.size >= expectedTotal -> compressedSlice
+                else -> throw inflateErr
             }
         }
 

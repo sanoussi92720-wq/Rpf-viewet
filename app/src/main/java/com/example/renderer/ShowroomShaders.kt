@@ -107,11 +107,20 @@ internal object ShowroomShaders {
 
         vec3 studioEnv(vec3 R) {
             float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-            vec3 base = mix(uSkyBottom * 0.60, uSkyTop * 1.45, up);
+            vec3 base = mix(uSkyBottom * 0.45, uSkyTop * 1.25, up);
             float strip1 = smoothstep(0.84, 0.96, R.y) * smoothstep(0.36, 0.0, abs(R.x));
             float strip2 = smoothstep(0.72, 0.90, R.y) * smoothstep(0.20, 0.0, abs(abs(R.x) - 0.55));
-            float horizonGlow = pow(1.0 - abs(R.y), 4.0) * 0.30;
-            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 1.2 + strip2 * 0.85) + vec3(horizonGlow);
+            float horizonGlow = pow(1.0 - abs(R.y), 4.0) * 0.12;
+            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 1.15 + strip2 * 0.80) + vec3(horizonGlow);
+        }
+
+        vec3 acesFilm(vec3 x) {
+            float a = 2.51;
+            float b = 0.03;
+            float c = 2.43;
+            float d = 0.59;
+            float e = 0.14;
+            return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
         }
 
         void main() {
@@ -123,11 +132,11 @@ internal object ShowroomShaders {
             vec3 V = normalize(uCameraPos - vWorldPos);
 
             vec4 tex = (uHasTexture == 1) ? texture(uDiffuseMap, vTexCoord) : vec4(1.0);
-            vec3 albedo;
+            vec3 albedoSrgb;
             if (uHasTexture == 1) {
-                albedo = (uModulateColor == 1) ? (tex.rgb * uBaseColor.rgb) : tex.rgb;
+                albedoSrgb = (uModulateColor == 1) ? (tex.rgb * uBaseColor.rgb) : tex.rgb;
             } else {
-                albedo = uBaseColor.rgb;
+                albedoSrgb = uBaseColor.rgb;
             }
             float alpha = (uHasTexture == 1) ? (tex.a * uBaseColor.a) : uBaseColor.a;
 
@@ -138,34 +147,37 @@ internal object ShowroomShaders {
                 alpha = 1.0;
             }
 
+            // Convert sRGB color values into linear space before PBR/studio lighting to prevent double-gamma washout
+            vec3 albedo = pow(max(albedoSrgb, vec3(0.0)), vec3(2.2));
+
             float specMapVal = (uHasSpecMap == 1) ? texture(uSpecMap, vTexCoord).g : 1.0;
 
             float roughness = 0.45;
-            float metallic = 0.12;
+            float metallic = 0.10;
             float clearcoat = 0.0;
 
             if (uMaterialType == 0) { // Car paint
                 roughness = 0.16;
-                metallic = 0.38;
+                metallic = 0.35;
                 clearcoat = 0.95;
             } else if (uMaterialType == 1) { // Glass
                 roughness = 0.05;
                 metallic = 0.10;
                 clearcoat = 1.0;
-                alpha = clamp(alpha, 0.26, 0.68);
+                alpha = clamp(alpha, 0.20, 0.78);
             } else if (uMaterialType == 2) { // Chrome / alloy
                 roughness = 0.08;
                 metallic = 0.95;
                 clearcoat = 0.75;
             } else if (uMaterialType == 3) { // Tire rubber
-                roughness = 0.84;
+                roughness = 0.86;
                 metallic = 0.0;
             } else if (uMaterialType == 5) { // Interior
-                roughness = 0.65;
-                metallic = 0.04;
-            } else if (uMaterialType == 7) { // Dark trim / shuts / grille
-                roughness = 0.55;
-                metallic = 0.15;
+                roughness = 0.68;
+                metallic = 0.02;
+            } else if (uMaterialType == 7) { // Dark trim / shuts / plastic
+                roughness = 0.58;
+                metallic = 0.08;
             }
 
             if (uHasSpecMap == 1) {
@@ -186,25 +198,25 @@ internal object ShowroomShaders {
             float shadow = calcShadow(vShadowCoord);
 
             float shininess = mix(140.0, 8.0, roughness);
-            float spec1 = pow(max(dot(N, H1), 0.0), shininess) * mix(0.22, 1.45, 1.0 - roughness) * specMapVal;
-            float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.7) * 0.42 * specMapVal;
+            float spec1 = pow(max(dot(N, H1), 0.0), shininess) * mix(0.18, 1.35, 1.0 - roughness) * specMapVal;
+            float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.7) * 0.36 * specMapVal;
 
             float fresnel = pow(1.0 - ndv, 4.2);
             vec3 R = reflect(-V, N);
             vec3 env = studioEnv(R);
 
-            vec3 diffuse = albedo * (0.30 + 0.72 * ndl1 * shadow + 0.24 * ndl2 + 0.18 * ndl3);
+            vec3 diffuse = albedo * (0.14 + 0.95 * ndl1 * shadow + 0.24 * ndl2 + 0.18 * ndl3);
             vec3 specColor = mix(vec3(1.0), albedo, metallic);
             vec3 specular = specColor * (spec1 * shadow + spec2);
-            vec3 reflection = env * mix(0.06, 0.85, max(metallic, clearcoat * fresnel)) * mix(0.5, 1.0, specMapVal);
+            vec3 reflection = env * mix(0.015, 0.82, max(metallic, clearcoat * fresnel)) * mix(0.45, 1.0, specMapVal);
 
-            vec3 color = diffuse * (1.0 - metallic * 0.55) + specular + reflection;
+            vec3 color = diffuse * (1.0 - metallic * 0.65) + specular + reflection;
             if (uMaterialType == 4) { // Emissive lights & dials
-                color += albedo * 0.65;
+                color += albedo * 0.85;
             }
 
-            color = color / (color + vec3(0.88));
-            color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.15));
+            color = acesFilm(color * 1.15);
+            color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
             fragColor = vec4(color, alpha);
         }
     """.trimIndent()

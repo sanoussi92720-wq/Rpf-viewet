@@ -198,6 +198,6 @@ object YtdDecoder {
         }
         if (samples == 0) return true
         val avgLum = sumLum / samples
-        return maxChroma < 22 && avgLum > 95
+        return maxChroma < 24 && avgLum > 50
     }
 }

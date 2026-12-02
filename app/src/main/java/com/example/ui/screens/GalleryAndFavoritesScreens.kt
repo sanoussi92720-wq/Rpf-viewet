@@ -51,14 +51,15 @@ import com.example.data.VehicleEntity
 import com.example.ui.GalleryFilterMode
 import com.example.ui.GallerySortMode
 import com.example.ui.components.VehicleCard
-import com.example.ui.theme.BrushedTitaniumBorder
-import com.example.ui.theme.CarbonCard
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneGoldDark
-import com.example.ui.theme.ElevatedCarbon
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.PlatinumText
-import com.example.ui.theme.SteelText
+import com.example.ui.theme.GraphiteBg
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.MatteCard
+import com.example.ui.theme.SoftAccent
+import com.example.ui.theme.SoftAccentContainer
+import com.example.ui.theme.SoftElevated
 
 @Composable
 fun GalleryScreen(
@@ -79,148 +80,142 @@ fun GalleryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(GraphiteBg)
     ) {
-        // Header + Search + Controls
-        Surface(
-            color = ObsidianBg,
-            border = BorderStroke(0.dp, ObsidianBg)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Vehicle Gallery",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PlatinumText
-                        )
-                        Text(
-                            text = "${vehicles.size} packages indexed",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ChampagneGold
-                        )
-                    }
+                Column {
+                    Text(
+                        text = stringResource(R.string.nav_gallery),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = "${vehicles.size} مركبة في الفهرس",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkSecondary
+                    )
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            color = CarbonCard,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        color = MatteCard,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        IconButton(
+                            onClick = onSortCycle,
+                            modifier = Modifier.testTag("gallery_sort_button")
                         ) {
-                            IconButton(
-                                onClick = onSortCycle,
-                                modifier = Modifier.testTag("gallery_sort_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SortByAlpha,
-                                    contentDescription = "Sort: ${sortMode.label}",
-                                    tint = ChampagneGold
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.SortByAlpha,
+                                contentDescription = "الترتيب: ${sortMode.label}",
+                                tint = InkPrimary
+                            )
                         }
-                        Surface(
-                            color = CarbonCard,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                    }
+                    Surface(
+                        color = MatteCard,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        IconButton(
+                            onClick = if (hasSavedFolder) onRescan else onSelectFolder,
+                            modifier = Modifier.testTag("gallery_rescan_button")
                         ) {
-                            IconButton(
-                                onClick = if (hasSavedFolder) onRescan else onSelectFolder,
-                                modifier = Modifier.testTag("gallery_rescan_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (hasSavedFolder) Icons.Default.Refresh else Icons.Default.FolderOpen,
-                                    contentDescription = stringResource(R.string.action_rescan),
-                                    tint = PlatinumText
-                                )
-                            }
+                            Icon(
+                                imageVector = if (hasSavedFolder) Icons.Default.Refresh else Icons.Default.FolderOpen,
+                                contentDescription = stringResource(R.string.action_rescan),
+                                tint = InkPrimary
+                            )
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("gallery_search_input"),
-                    singleLine = true,
-                    placeholder = { Text("Search vehicle, model, or dlc.rpf...", color = SteelText) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = SteelText)
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = SteelText)
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = CarbonCard,
-                        unfocusedContainerColor = CarbonCard,
-                        focusedBorderColor = ChampagneGold,
-                        unfocusedBorderColor = BrushedTitaniumBorder,
-                        focusedTextColor = PlatinumText,
-                        unfocusedTextColor = PlatinumText
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    item {
-                        Surface(
-                            color = ElevatedCarbon,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, BrushedTitaniumBorder)
-                        ) {
-                            Text(
-                                text = sortMode.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("gallery_search_input"),
+                singleLine = true,
+                placeholder = { Text("ابحث باسم المركبة أو الموديل أو الملف...", color = InkMuted) },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = InkMuted)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "مسح البحث", tint = InkSecondary)
                         }
                     }
-                    items(GalleryFilterMode.entries) { mode ->
-                        val selected = mode == filterMode
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onFilterChange(mode) },
-                            label = {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = CarbonCard,
-                                labelColor = SteelText,
-                                selectedContainerColor = ChampagneGoldDark,
-                                selectedLabelColor = ChampagneGold
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = BrushedTitaniumBorder,
-                                selectedBorderColor = ChampagneGold
-                            )
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MatteCard,
+                    unfocusedContainerColor = MatteCard,
+                    focusedBorderColor = SoftAccent,
+                    unfocusedBorderColor = HairlineBorder,
+                    focusedTextColor = InkPrimary,
+                    unfocusedTextColor = InkPrimary
+                )
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item {
+                    Surface(
+                        color = SoftElevated,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        Text(
+                            text = sortMode.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
+                }
+                items(GalleryFilterMode.entries) { mode ->
+                    val selected = mode == filterMode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onFilterChange(mode) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MatteCard,
+                            labelColor = InkSecondary,
+                            selectedContainerColor = SoftAccentContainer,
+                            selectedLabelColor = InkPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = HairlineBorder,
+                            selectedBorderColor = SoftAccent
+                        )
+                    )
                 }
             }
         }
@@ -236,30 +231,30 @@ fun GalleryScreen(
                     Icon(
                         imageVector = Icons.Outlined.DirectionsCar,
                         contentDescription = null,
-                        tint = ChampagneGold.copy(alpha = 0.7f),
-                        modifier = Modifier.size(56.dp)
+                        tint = InkMuted,
+                        modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = stringResource(R.string.empty_gallery_title),
                         style = MaterialTheme.typography.titleLarge,
-                        color = PlatinumText,
+                        color = InkPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.empty_gallery_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SteelText,
+                        color = InkSecondary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
                         onClick = onSelectFolder,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ChampagneGold,
-                            contentColor = ObsidianBg
+                            containerColor = SoftAccent,
+                            contentColor = GraphiteBg
                         )
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null)
@@ -272,8 +267,8 @@ fun GalleryScreen(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 270.dp),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(vehicles, key = { it.id }) { vehicle ->
@@ -299,18 +294,18 @@ fun FavoritesScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(GraphiteBg)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(
-                text = "Favorites & Recent",
+                text = "المفضلة والمشاهدة مؤخراً",
                 style = MaterialTheme.typography.headlineMedium,
-                color = PlatinumText
+                color = InkPrimary
             )
             Text(
-                text = "${favorites.size} pinned vehicles",
+                text = "${favorites.size} مركبة محفوظة",
                 style = MaterialTheme.typography.labelMedium,
-                color = ChampagneGold
+                color = InkSecondary
             )
         }
 
@@ -325,21 +320,21 @@ fun FavoritesScreen(
                     Icon(
                         imageVector = Icons.Outlined.StarOutline,
                         contentDescription = null,
-                        tint = ChampagneGold.copy(alpha = 0.7f),
-                        modifier = Modifier.size(56.dp)
+                        tint = InkMuted,
+                        modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = stringResource(R.string.empty_favorites_title),
                         style = MaterialTheme.typography.titleLarge,
-                        color = PlatinumText,
+                        color = InkPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.empty_favorites_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SteelText,
+                        color = InkSecondary,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -348,8 +343,8 @@ fun FavoritesScreen(
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 270.dp),
                 contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 val displayList = favorites.ifEmpty { recentlyViewed }

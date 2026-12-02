@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,31 +48,38 @@ import coil.compose.rememberAsyncImagePainter
 import com.example.R
 import com.example.data.VehicleEntity
 import com.example.scanner.VehicleStatus
-import com.example.ui.theme.AmberTelemetry
-import com.example.ui.theme.BrushedTitaniumBorder
-import com.example.ui.theme.CarbonCard
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ElevatedCarbon
-import com.example.ui.theme.EmeraldTelemetry
-import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.GlassOverlay
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.PlatinumText
-import com.example.ui.theme.RossoCrimson
-import com.example.ui.theme.SteelText
+import com.example.ui.theme.GraphiteBg
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MatteCard
+import com.example.ui.theme.MutedError
+import com.example.ui.theme.MutedErrorContainer
+import com.example.ui.theme.MutedOk
+import com.example.ui.theme.MutedOkContainer
+import com.example.ui.theme.MutedWarn
+import com.example.ui.theme.MutedWarnContainer
+import com.example.ui.theme.QuietGlassBorder
+import com.example.ui.theme.QuietGlassOverlay
+import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.SoftAccent
+import com.example.ui.theme.SoftElevated
 import java.io.File
+import java.text.NumberFormat
 
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
-    borderColor: Color = GlassBorder,
+    borderColor: Color = QuietGlassBorder,
     content: @Composable () -> Unit
 ) {
     Surface(
         modifier = modifier,
         shape = shape,
-        color = GlassOverlay,
+        color = QuietGlassOverlay,
         border = BorderStroke(1.dp, borderColor),
         content = content
     )
@@ -91,66 +100,102 @@ fun VehicleCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("vehicle_card_${vehicle.id}")
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = CarbonCard,
-        border = BorderStroke(1.dp, BrushedTitaniumBorder),
-        tonalElevation = 2.dp
+        shape = RoundedCornerShape(16.dp),
+        color = MatteCard,
+        border = BorderStroke(1.dp, HairlineBorder),
+        tonalElevation = 0.dp
     ) {
         Column {
-            // Preview Thumbnail Bay
+            // Subtle architectural preview bay
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 10f)
+                    .aspectRatio(16f / 9f)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xFF0D0F14), Color(0xFF171B24))
+                            colors = listOf(SlateSurface, Color(0xFF1A1D22))
                         )
                     )
             ) {
                 if (thumbFile != null) {
                     Image(
                         painter = rememberAsyncImagePainter(thumbFile),
-                        contentDescription = "${vehicle.displayName} 3D render preview",
+                        contentDescription = vehicle.displayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    // Gentle top vignette so badges remain crisp over bright vehicle finishes
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0x88101114), Color.Transparent)
+                                )
+                            )
+                    )
                 } else {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .drawBehind {
+                                val step = 28.dp.toPx()
+                                val gridColor = Color(0x0AFFFFFF)
+                                var x = step
+                                while (x < size.width) {
+                                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1f)
+                                    x += step
+                                }
+                                var y = step
+                                while (y < size.height) {
+                                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1f)
+                                    y += step
+                                }
+                            }
                     ) {
-                        Icon(
-                            imageVector = if (status.isPreviewAvailable) {
-                                Icons.Rounded.ViewInAr
-                            } else {
-                                Icons.Default.ErrorOutline
-                            },
-                            contentDescription = null,
-                            tint = if (status.isPreviewAvailable) ChampagneGold.copy(alpha = 0.85f) else RossoCrimson,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (status.isPreviewAvailable) {
-                                "TAP TO DECODE 3D YFT"
-                            } else {
-                                status.label.uppercase()
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SteelText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = SoftElevated.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, HairlineBorder)
+                            ) {
+                                Icon(
+                                    imageVector = if (status.isPreviewAvailable) {
+                                        Icons.Rounded.ViewInAr
+                                    } else {
+                                        Icons.Default.ErrorOutline
+                                    },
+                                    contentDescription = null,
+                                    tint = if (status.isPreviewAvailable) InkSecondary else MutedError,
+                                    modifier = Modifier.padding(10.dp).size(24.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (status.isPreviewAvailable) {
+                                    "اضغط للمعاينة ثلاثية الأبعاد"
+                                } else {
+                                    status.label
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
-                // Top badges row
+                // Minimal top controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -163,23 +208,23 @@ fun VehicleCard(
                         onClick = onToggleFavorite,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xAA090A0D))
-                            .border(1.dp, GlassBorder, CircleShape)
+                            .background(GraphiteBg.copy(alpha = 0.75f))
+                            .border(1.dp, HairlineBorder, CircleShape)
                             .testTag("favorite_toggle_${vehicle.id}")
                     ) {
                         Icon(
                             imageVector = if (vehicle.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                             contentDescription = stringResource(R.string.cd_favorite_toggle),
-                            tint = if (vehicle.isFavorite) ChampagneGold else PlatinumText,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (vehicle.isFavorite) InkPrimary else InkSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            // Card Telemetry Body
+            // Card details
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -193,21 +238,21 @@ fun VehicleCard(
                     Text(
                         text = vehicle.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = PlatinumText,
+                        color = InkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        color = ElevatedCarbon,
+                        color = SoftElevated,
                         shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                        border = BorderStroke(1.dp, HairlineBorder)
                     ) {
                         Text(
                             text = vehicle.modelName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ChampagneGold,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = SoftAccent,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
@@ -228,7 +273,7 @@ fun VehicleCard(
                         Icon(
                             imageVector = Icons.Default.DirectionsCar,
                             contentDescription = null,
-                            tint = SteelText,
+                            tint = InkMuted,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -239,8 +284,8 @@ fun VehicleCard(
                         }
                         Text(
                             text = sourceLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = SteelText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -248,10 +293,11 @@ fun VehicleCard(
 
                     if (vehicle.triangleCount > 0) {
                         Spacer(modifier = Modifier.width(8.dp))
+                        val trisK = NumberFormat.getIntegerInstance().format(vehicle.triangleCount)
                         Text(
-                            text = "${vehicle.triangleCount / 1000}k tris",
+                            text = "$trisK مثلث",
                             style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldTelemetry
+                            color = InkSecondary
                         )
                     }
                 }
@@ -261,7 +307,7 @@ fun VehicleCard(
                     Text(
                         text = vehicle.errorMessage,
                         style = MaterialTheme.typography.labelSmall,
-                        color = RossoCrimson,
+                        color = MutedError,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -274,16 +320,16 @@ fun VehicleCard(
 @Composable
 fun StatusBadge(status: VehicleStatus, modifier: Modifier = Modifier) {
     val (bg, fg) = when (status) {
-        VehicleStatus.CACHED, VehicleStatus.DECODED -> Color(0xCC112A1F) to EmeraldTelemetry
-        VehicleStatus.READY -> Color(0xCC1B1F2A) to ChampagneGold
-        VehicleStatus.MISSING_YTD, VehicleStatus.UNSUPPORTED_TEXTURE -> Color(0xCC2E220E) to AmberTelemetry
-        else -> Color(0xCC351317) to RossoCrimson
+        VehicleStatus.CACHED, VehicleStatus.DECODED -> MutedOkContainer to MutedOk
+        VehicleStatus.READY -> SoftElevated to SoftAccent
+        VehicleStatus.MISSING_YTD, VehicleStatus.UNSUPPORTED_TEXTURE -> MutedWarnContainer to MutedWarn
+        else -> MutedErrorContainer to MutedError
     }
     Surface(
         modifier = modifier,
-        color = bg,
+        color = bg.copy(alpha = 0.92f),
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.25f))
     ) {
         Text(
             text = status.label,

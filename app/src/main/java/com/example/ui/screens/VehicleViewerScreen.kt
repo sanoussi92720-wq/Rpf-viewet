@@ -1,16 +1,17 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,28 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.text.font.FontWeight
-import com.example.yft.ModelDiagnostics
-import java.text.NumberFormat
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
@@ -53,14 +42,19 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,13 +62,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.OnlineProcessState
 import com.example.data.VehicleEntity
+import com.example.data.VehicleLoadResult
 import com.example.renderer.CameraPreset
 import com.example.renderer.ShowroomBackdrop
 import com.example.renderer.ShowroomPaintFinish
@@ -82,17 +82,21 @@ import com.example.renderer.Vehicle3DViewport
 import com.example.renderer.VehicleGlRenderer
 import com.example.ui.ViewerUiState
 import com.example.ui.components.GlassSurface
-import com.example.ui.theme.BrushedTitaniumBorder
-import com.example.ui.theme.CarbonCard
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneGoldDark
-import com.example.ui.theme.ElevatedCarbon
-import com.example.ui.theme.EmeraldTelemetry
-import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.PlatinumText
-import com.example.ui.theme.RossoCrimson
-import com.example.ui.theme.SteelText
+import com.example.ui.theme.GraphiteBg
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MatteCard
+import com.example.ui.theme.MutedError
+import com.example.ui.theme.MutedOk
+import com.example.ui.theme.MutedWarn
+import com.example.ui.theme.SoftAccent
+import com.example.ui.theme.SoftAccentContainer
+import com.example.ui.theme.SoftElevated
+import com.example.yft.ModelDiagnostics
+import java.text.NumberFormat
 
 @Composable
 fun VehicleViewerScreen(
@@ -125,27 +129,27 @@ fun VehicleViewerScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(GraphiteBg)
     ) {
         when (viewerState) {
             is ViewerUiState.Idle, is ViewerUiState.Loading -> {
-                val name = (viewerState as? ViewerUiState.Loading)?.vehicleName ?: "Vehicle"
+                val name = (viewerState as? ViewerUiState.Loading)?.vehicleName ?: "المركبة"
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CircularProgressIndicator(color = ChampagneGold)
-                    Spacer(modifier = Modifier.height(16.dp))
+                    CircularProgressIndicator(color = SoftAccent, strokeWidth = 2.5.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Decoding RPF7 / YFT / YTD...",
+                        text = "جاري فك ملفات RPF7 / YFT / YTD...",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ChampagneGold
+                        color = InkSecondary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = name,
                         style = MaterialTheme.typography.titleMedium,
-                        color = PlatinumText
+                        color = InkPrimary
                     )
                 }
             }
@@ -174,54 +178,54 @@ fun VehicleViewerScreen(
                 ) {
                     Surface(
                         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-                        color = CarbonCard,
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, RossoCrimson.copy(alpha = 0.5f))
+                        color = MatteCard,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MutedError.copy(alpha = 0.4f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(22.dp),
+                            modifier = Modifier.padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.ErrorOutline,
                                     contentDescription = null,
-                                    tint = RossoCrimson,
-                                    modifier = Modifier.size(26.dp)
+                                    tint = MutedError,
+                                    modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = fail.errorTitle,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = PlatinumText
+                                    color = InkPrimary
                                 )
                             }
                             Text(
                                 text = fail.errorDetail,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = SteelText
+                                color = InkSecondary
                             )
                             Text(
-                                text = "Source: ${fail.vehicle.dlcFolderPath}/${fail.vehicle.dlcFileName}".trimStart('/'),
+                                text = "المصدر: ${fail.vehicle.dlcFolderPath}/${fail.vehicle.dlcFileName}".trimStart('/'),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold
+                                color = InkMuted
                             )
 
                             when (onlineState) {
                                 is OnlineProcessState.Uploading -> {
-                                    Text("Uploading package for remote decoding...", style = MaterialTheme.typography.labelSmall, color = ChampagneGold)
-                                    LinearProgressIndicator(progress = { onlineState.progress }, modifier = Modifier.fillMaxWidth(), color = ChampagneGold)
+                                    Text("جاري رفع الحزمة للمعالجة...", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                                    LinearProgressIndicator(progress = { onlineState.progress }, modifier = Modifier.fillMaxWidth(), color = SoftAccent)
                                 }
                                 is OnlineProcessState.ProcessingRemote -> {
-                                    Text("Processing RAGE assets on server...", style = MaterialTheme.typography.labelSmall, color = ChampagneGold)
-                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ChampagneGold)
+                                    Text("جاري معالجة النموذج على الخادم...", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = SoftAccent)
                                 }
                                 is OnlineProcessState.Downloading -> {
-                                    Text("Downloading converted preview assets...", style = MaterialTheme.typography.labelSmall, color = EmeraldTelemetry)
-                                    LinearProgressIndicator(progress = { onlineState.progress }, modifier = Modifier.fillMaxWidth(), color = EmeraldTelemetry)
+                                    Text("جاري تنزيل ملفات المعاينة...", style = MaterialTheme.typography.labelSmall, color = MutedOk)
+                                    LinearProgressIndicator(progress = { onlineState.progress }, modifier = Modifier.fillMaxWidth(), color = MutedOk)
                                 }
                                 is OnlineProcessState.Failed -> {
-                                    Text(onlineState.message, style = MaterialTheme.typography.labelSmall, color = RossoCrimson)
+                                    Text(onlineState.message, style = MaterialTheme.typography.labelSmall, color = MutedError)
                                 }
                                 else -> Unit
                             }
@@ -235,23 +239,23 @@ fun VehicleViewerScreen(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = ChampagneGold,
-                                        contentColor = ObsidianBg
+                                        containerColor = SoftAccent,
+                                        contentColor = GraphiteBg
                                     )
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Retry Local")
+                                    Text(stringResource(R.string.action_retry))
                                 }
                                 OutlinedButton(
                                     onClick = { onProcessOnline(fail.vehicle) },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                                    border = BorderStroke(1.dp, HairlineBorder)
                                 ) {
-                                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = PlatinumText, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Process Online", color = PlatinumText)
+                                    Text("معالجة بالخادم", color = InkPrimary)
                                 }
                             }
                         }
@@ -260,7 +264,7 @@ fun VehicleViewerScreen(
             }
         }
 
-        // Top Floating Glass HUD
+        // Top Minimal Floating HUD
         val activeVehicle: VehicleEntity? = when (viewerState) {
             is ViewerUiState.Ready -> viewerState.result.vehicle
             is ViewerUiState.Error -> viewerState.failure.vehicle
@@ -273,12 +277,12 @@ fun VehicleViewerScreen(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(18.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -288,27 +292,26 @@ fun VehicleViewerScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back),
-                        tint = PlatinumText
+                        tint = InkPrimary
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = activeVehicle?.displayName ?: "Showroom",
+                        text = activeVehicle?.displayName ?: "عارض المركبة",
                         style = MaterialTheme.typography.titleMedium,
-                        color = PlatinumText,
+                        color = InkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (viewerState is ViewerUiState.Ready) {
                         val m = viewerState.result.model
                         val d = m.diagnostics
-                        val vertsText = NumberFormat.getIntegerInstance().format(d.vertexCount)
-                        val trisText = NumberFormat.getIntegerInstance().format(d.triangleCount)
+                        val nf = remember { NumberFormat.getIntegerInstance() }
                         Text(
-                            text = "${d.visibleParts}/${d.discoveredParts} parts  •  LOD${d.selectedLod}  •  $vertsText v  •  $trisText t",
+                            text = "${d.visibleParts}/${d.discoveredParts} جزء • LOD${d.selectedLod} • ${nf.format(d.triangleCount)} مثلث",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ChampagneGold,
+                            color = InkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -322,7 +325,7 @@ fun VehicleViewerScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
                         contentDescription = stringResource(R.string.cd_prev_vehicle),
-                        tint = PlatinumText
+                        tint = InkPrimary
                     )
                 }
                 IconButton(
@@ -332,7 +335,7 @@ fun VehicleViewerScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.NavigateNext,
                         contentDescription = stringResource(R.string.cd_next_vehicle),
-                        tint = PlatinumText
+                        tint = InkPrimary
                     )
                 }
 
@@ -344,7 +347,7 @@ fun VehicleViewerScreen(
                         Icon(
                             imageVector = if (activeVehicle.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                             contentDescription = stringResource(R.string.cd_favorite_toggle),
-                            tint = if (activeVehicle.isFavorite) ChampagneGold else PlatinumText
+                            tint = if (activeVehicle.isFavorite) InkPrimary else InkSecondary
                         )
                     }
                 }
@@ -358,7 +361,7 @@ fun VehicleViewerScreen(
             )
         }
 
-        // Bottom Showroom Camera Controls Dock
+        // Bottom Minimal Showroom Dock
         if (viewerState is ViewerUiState.Ready) {
             GlassSurface(
                 modifier = Modifier
@@ -366,13 +369,13 @@ fun VehicleViewerScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(18.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Camera View Presets (Front, Rear, Side, Top, 3/4)
+                    // Camera View Presets
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -387,24 +390,24 @@ fun VehicleViewerScreen(
                                     rendererRef?.applyPreset(preset)
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) ChampagneGoldDark else ElevatedCarbon,
+                                color = if (selected) SoftAccentContainer else SoftElevated,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) ChampagneGold else BrushedTitaniumBorder
+                                    if (selected) SoftAccent else HairlineBorder
                                 ),
                                 modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}")
                             ) {
                                 Text(
                                     text = preset.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) ChampagneGold else PlatinumText,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) InkPrimary else InkSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                 )
                             }
                         }
                     }
 
-                    // Showroom Paint Finish Selector for CAR_PAINT shaders
+                    // Paint Finish Selector (Original colors selected by default)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -413,13 +416,13 @@ fun VehicleViewerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Paint",
+                            text = "الطلاء: ${paintFinish.label}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SteelText
+                            color = InkSecondary
                         )
                         ShowroomPaintFinish.entries.forEach { finish ->
                             val selected = finish == paintFinish
-                            val swatchColor = androidx.compose.ui.graphics.Color(
+                            val swatchColor = Color(
                                 finish.primaryRgb[0],
                                 finish.primaryRgb[1],
                                 finish.primaryRgb[2]
@@ -430,16 +433,16 @@ fun VehicleViewerScreen(
                                 color = swatchColor,
                                 border = BorderStroke(
                                     if (selected) 2.dp else 1.dp,
-                                    if (selected) ChampagneGold else BrushedTitaniumBorder
+                                    if (selected) InkPrimary else HairlineBorder
                                 ),
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(24.dp)
                                     .testTag("paint_finish_${finish.name.lowercase()}")
                             ) {}
                         }
                     }
 
-                    // Action Strip: Fit, Reset, Auto-Rotate, Backdrop, Telemetry
+                    // Action Strip: Fit, Reset, Auto-Rotate, Backdrop, Details
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -483,7 +486,7 @@ fun VehicleViewerScreen(
                         )
                         ViewerDockButton(
                             icon = Icons.Default.Info,
-                            label = "Diag",
+                            label = "التفاصيل",
                             active = showDiagnostics,
                             onClick = { showDiagnostics = !showDiagnostics },
                             testTag = "viewer_specs_button"
@@ -498,7 +501,7 @@ fun VehicleViewerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ModelDiagnosticsSheet(
-    result: com.example.data.VehicleLoadResult.Success,
+    result: VehicleLoadResult.Success,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -511,8 +514,8 @@ private fun ModelDiagnosticsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = CarbonCard,
-        contentColor = PlatinumText,
+        containerColor = MatteCard,
+        contentColor = InkPrimary,
         modifier = Modifier.testTag("model_diagnostics_panel")
     ) {
         Column(
@@ -530,14 +533,14 @@ private fun ModelDiagnosticsSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Model Diagnostics",
+                        text = "تفاصيل النموذج",
                         style = MaterialTheme.typography.titleLarge,
-                        color = ChampagneGold
+                        color = InkPrimary
                     )
                     Text(
                         text = diag.sourceModelFile.ifBlank { "${model.name}.yft" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SteelText
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = InkSecondary
                     )
                 }
                 IconButton(
@@ -548,27 +551,26 @@ private fun ModelDiagnosticsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close diagnostics",
-                        tint = PlatinumText
+                        contentDescription = "إغلاق التفاصيل",
+                        tint = InkPrimary
                     )
                 }
             }
 
-            // Core 8-metric grid required for every vehicle
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DiagMetricTile(
-                        label = "Discovered Parts",
+                        label = "الأجزاء المكتشفة",
                         value = nf.format(diag.discoveredParts),
                         modifier = Modifier.weight(1f)
                     )
                     DiagMetricTile(
-                        label = "Decoded Parts",
+                        label = "الأجزاء المفككة",
                         value = nf.format(diag.decodedParts),
-                        accentColor = EmeraldTelemetry,
+                        accentColor = MutedOk,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -577,15 +579,15 @@ private fun ModelDiagnosticsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DiagMetricTile(
-                        label = "Visible Parts",
+                        label = "الأجزاء الظاهرة",
                         value = "${nf.format(diag.visibleParts)} / ${nf.format(diag.discoveredParts)}",
-                        accentColor = EmeraldTelemetry,
+                        accentColor = MutedOk,
                         modifier = Modifier.weight(1f)
                     )
                     DiagMetricTile(
-                        label = "Failed / Unsupported",
+                        label = "فاشلة / غير مدعومة",
                         value = nf.format(diag.failedOrUnsupportedParts),
-                        accentColor = if (diag.failedOrUnsupportedParts > 0) RossoCrimson else EmeraldTelemetry,
+                        accentColor = if (diag.failedOrUnsupportedParts > 0) MutedError else MutedOk,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -594,12 +596,12 @@ private fun ModelDiagnosticsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DiagMetricTile(
-                        label = "Vertex Count",
+                        label = "عدد الرؤوس (Verts)",
                         value = nf.format(diag.vertexCount),
                         modifier = Modifier.weight(1f)
                     )
                     DiagMetricTile(
-                        label = "Triangle Count",
+                        label = "عدد المثلثات (Tris)",
                         value = nf.format(diag.triangleCount),
                         modifier = Modifier.weight(1f)
                     )
@@ -609,74 +611,110 @@ private fun ModelDiagnosticsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DiagMetricTile(
-                        label = "Loaded Textures",
-                        value = "${diag.loadedTextureNames.size} ($extTexCount ytd + $embTexCount emb)",
-                        accentColor = if (diag.loadedTextureNames.isNotEmpty()) EmeraldTelemetry else ChampagneGold,
+                        label = "الخامات المحملة",
+                        value = "${diag.loadedTextureNames.size} ($extTexCount خارجي + $embTexCount مدمج)",
+                        accentColor = if (diag.loadedTextureNames.isNotEmpty()) MutedOk else MutedWarn,
                         modifier = Modifier.weight(1f)
                     )
                     DiagMetricTile(
-                        label = "Selected LOD Level",
+                        label = "مستوى التفصيل LOD",
                         value = "LOD${diag.selectedLod} (${diag.availableLods.joinToString { "L$it" }.ifBlank { "L${diag.selectedLod}" }})",
-                        accentColor = ChampagneGold,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            HorizontalDivider(color = BrushedTitaniumBorder)
+            HorizontalDivider(color = HairlineBorder)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Materials: ${model.materials.size}",
+                    text = "المواد: ${model.materials.size}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = PlatinumText
+                    color = InkPrimary
                 )
                 Text(
-                    text = "Skeleton Bones: ${model.bones.size}",
+                    text = "العظام: ${model.bones.size}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = PlatinumText
+                    color = InkPrimary
                 )
                 Text(
-                    text = "Frag Parts: ${model.fragmentChildCount}",
+                    text = "أجزاء الهيكل: ${model.fragmentChildCount}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = PlatinumText
+                    color = InkPrimary
                 )
             }
 
-            // Loaded textures list
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Loaded Textures (${diag.loadedTextureNames.size})",
+                    text = "الخامات المحملة (${diag.loadedTextureNames.size})",
                     style = MaterialTheme.typography.titleSmall,
-                    color = PlatinumText
+                    color = InkPrimary
                 )
                 if (diag.loadedTextureNames.isEmpty()) {
                     Text(
-                        text = "No textures loaded; rendering with shader material colors.",
+                        text = "لا توجد خامات محملة؛ يتم العرض بألوان المواد الافتراضية.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SteelText
+                        color = InkSecondary
                     )
                 } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        diag.loadedTextureNames.forEach { texName ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ElevatedCarbon,
-                                border = BorderStroke(1.dp, BrushedTitaniumBorder)
-                            ) {
-                                Text(
-                                    text = texName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EmeraldTelemetry,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            diag.loadedTextureNames.forEach { texName ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SoftElevated,
+                                    border = BorderStroke(1.dp, HairlineBorder)
+                                ) {
+                                    Text(
+                                        text = texName,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = MutedOk,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (diag.fragmentPartNames.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "الأجزاء المكتشفة في الهيكل (${diag.fragmentPartNames.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = InkPrimary
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = diag.fragmentPartNames.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = InkSecondary
+                        )
+                    }
+                }
+            }
+
+            if (diag.materialDiagnostics.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "ربط المواد والخامات (${diag.materialDiagnostics.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = InkPrimary
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        diag.materialDiagnostics.forEach { entry ->
+                            Text(
+                                text = entry,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = if (entry.contains("[MISSING]")) MutedWarn else InkSecondary
+                            )
                         }
                     }
                 }
@@ -685,38 +723,42 @@ private fun ModelDiagnosticsSheet(
             if (diag.missingTextureNames.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Unresolved Shader Texture Refs (${diag.missingTextureNames.size})",
+                        text = "خامات مطلوبة غير موجودة (${diag.missingTextureNames.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        color = ChampagneGold
+                        color = MutedWarn
                     )
-                    Text(
-                        text = diag.missingTextureNames.joinToString(", "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SteelText
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = diag.missingTextureNames.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = InkSecondary
+                        )
+                    }
                 }
             }
 
             if (diag.failedPartDetails.isNotEmpty() || result.warnings.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Decode Notes & Unsupported Parts",
+                        text = "ملاحظات التحليل والأجزاء المتعذرة",
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (diag.failedPartDetails.isNotEmpty()) RossoCrimson else ChampagneGold
+                        color = if (diag.failedPartDetails.isNotEmpty()) MutedError else MutedWarn
                     )
-                    diag.failedPartDetails.forEach { detail ->
-                        Text(
-                            text = "• $detail",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SteelText
-                        )
-                    }
-                    result.warnings.distinct().take(6).forEach { w ->
-                        Text(
-                            text = "• $w",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SteelText
-                        )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        diag.failedPartDetails.forEach { detail ->
+                            Text(
+                                text = "• $detail",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
+                        }
+                        result.warnings.distinct().take(6).forEach { w ->
+                            Text(
+                                text = "• $w",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -731,13 +773,13 @@ private fun DiagMetricTile(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    accentColor: androidx.compose.ui.graphics.Color = PlatinumText
+    accentColor: Color = InkPrimary
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = ElevatedCarbon,
-        border = BorderStroke(1.dp, BrushedTitaniumBorder)
+        color = SoftElevated,
+        border = BorderStroke(1.dp, HairlineBorder)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -746,7 +788,7 @@ private fun DiagMetricTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = SteelText,
+                color = InkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -764,7 +806,7 @@ private fun DiagMetricTile(
 
 @Composable
 private fun ViewerDockButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     active: Boolean,
     onClick: () -> Unit,
@@ -773,8 +815,8 @@ private fun ViewerDockButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (active) ChampagneGoldDark else ColorTransparent,
-        border = if (active) BorderStroke(1.dp, ChampagneGold) else null,
+        color = if (active) SoftAccentContainer else Color.Transparent,
+        border = if (active) BorderStroke(1.dp, SoftAccent) else null,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .testTag(testTag)
@@ -786,17 +828,15 @@ private fun ViewerDockButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) ChampagneGold else PlatinumText,
+                tint = if (active) InkPrimary else InkSecondary,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (active) ChampagneGold else SteelText
+                color = if (active) InkPrimary else InkSecondary
             )
         }
     }
 }
-
-private val ColorTransparent = androidx.compose.ui.graphics.Color.Transparent

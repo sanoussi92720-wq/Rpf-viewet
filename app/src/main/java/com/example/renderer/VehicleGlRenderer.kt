@@ -274,13 +274,20 @@ class VehicleGlRenderer(
         GLES30.glBindVertexArray(0)
     }
 
-    private fun isMeaningfulTint(tint: FloatArray?): Boolean {
-        if (tint == null) return false
-        return (
-            kotlin.math.abs(tint[0] - tint[1]) > 0.06f ||
-                kotlin.math.abs(tint[1] - tint[2]) > 0.06f ||
-                tint[0] < 0.85f
-            ) && (tint[0] + tint[1] + tint[2]) > 0.06f
+    private fun isUsableTint(tint: FloatArray?): Boolean {
+        return tint != null && tint.size >= 4 && tint[3] > 0.05f
+    }
+
+    private fun isNonIdentityTint(tint: FloatArray?): Boolean {
+        if (!isUsableTint(tint) || tint == null) return false
+        return tint[0] < 0.97f || tint[1] < 0.97f || tint[2] < 0.97f
+    }
+
+    private fun isGenericNeutralMapName(name: String?): Boolean {
+        val low = name?.lowercase().orEmpty()
+        return low.contains("vehicle_generic_smallspec") ||
+            low.contains("vehicle_generic_detail") ||
+            low == "white" || low == "blank" || low == "grey" || low == "gray"
     }
 
     private fun drawSubMesh(mesh: GpuMesh) {
@@ -288,12 +295,14 @@ class VehicleGlRenderer(
         val paint = paintFinish
         val hasTexture = mesh.textureId != 0
         val resolvedColor = resolveMaterialRgba(m, hasTexture, mesh.diffuseIsNeutral, paint)
-        val modulateColor = if (
-            hasTexture &&
+        val modulateColor = when {
+            !hasTexture -> 0
             m.materialType == VehicleMaterialType.CAR_PAINT &&
-            mesh.diffuseIsNeutral &&
-            (paint != ShowroomPaintFinish.ORIGINAL || isMeaningfulTint(m.shaderDiffuseTint))
-        ) 1 else 0
+                mesh.diffuseIsNeutral &&
+                (paint != ShowroomPaintFinish.ORIGINAL || isUsableTint(m.shaderDiffuseTint)) -> 1
+            mesh.diffuseIsNeutral && isNonIdentityTint(m.shaderDiffuseTint) -> 1
+            else -> 0
+        }
 
         GLES30.glUniform4fv(GLES30.glGetUniformLocation(vehicleProg, "uBaseColor"), 1, resolvedColor, 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uModulateColor"), modulateColor)
@@ -351,16 +360,24 @@ class VehicleGlRenderer(
         if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral)) {
             if (paint == ShowroomPaintFinish.ORIGINAL) {
                 val tint = m.shaderDiffuseTint
-                return if (tint != null && isMeaningfulTint(tint)) tint else m.baseColorRgba
+                return if (isUsableTint(tint)) tint!! else m.baseColorRgba
             }
             val rgb = if (m.paintLayer == 2) paint.secondaryRgb else paint.primaryRgb
             return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
         }
-        if (!hasTexture) {
-            val tint = m.shaderDiffuseTint
-            if (tint != null && tint[3] > 0.05f && (tint[0] + tint[1] + tint[2]) > 0.05f) {
-                return tint
+        val tint = m.shaderDiffuseTint
+        if (hasTexture && diffuseIsNeutral && isNonIdentityTint(tint)) {
+            return tint!!
+        }
+        if (!hasTexture && tint != null) {
+            val useIdentity = when (m.materialType) {
+                VehicleMaterialType.GLASS,
+                VehicleMaterialType.TIRE_RUBBER,
+                VehicleMaterialType.DARK_TRIM,
+                VehicleMaterialType.INTERIOR -> isNonIdentityTint(tint)
+                else -> isUsableTint(tint)
             }
+            if (useIdentity) return tint
         }
         return m.baseColorRgba
     }
@@ -380,7 +397,8 @@ class VehicleGlRenderer(
                 ?: model.embeddedTextures?.find(key)
                 ?: return (0 to false)
             val glTex = uploadRgbaTexture(decoded)
-            val entry = glTex to decoded.isNeutralOrGrayscale
+            val neutral = decoded.isNeutralOrGrayscale || isGenericNeutralMapName(name)
+            val entry = glTex to neutral
             texCache[key] = entry
             uploadedTextures.add(glTex)
             return entry

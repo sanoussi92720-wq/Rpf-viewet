@@ -30,16 +30,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class GallerySortMode(val label: String) {
-    NAME_ASC("A -> Z"),
-    NAME_DESC("Z -> A"),
-    RECENT("Recent")
+    NAME_ASC("أ ← ي"),
+    NAME_DESC("ي ← أ"),
+    RECENT("الأحدث")
 }
 
 enum class GalleryFilterMode(val label: String) {
-    ALL("All"),
-    PREVIEW_AVAILABLE("Available Model"),
-    CACHED("Cached Offline"),
-    ERRORS("Errors")
+    ALL("الكل"),
+    PREVIEW_AVAILABLE("متاح للعرض"),
+    CACHED("محفوظة"),
+    ERRORS("أخطاء")
 }
 
 sealed class ViewerUiState {
@@ -156,7 +156,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         }
-        val label = treeUri.lastPathSegment?.substringAfterLast(':') ?: "Selected Folder"
+        val label = treeUri.lastPathSegment?.substringAfterLast(':') ?: "المجلد المختار"
         viewModelScope.launch {
             repository.saveFolder(treeUri, label)
             startScan(treeUri, onStarted, onFinished)
@@ -167,7 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val saved = settings.first().savedFolderUri
             if (saved.isNullOrBlank()) {
-                _statusBanner.value = "No mod folder selected yet."
+                _statusBanner.value = "لم يتم اختيار مجلد إضافات بعد."
                 return@launch
             }
             startScan(Uri.parse(saved), onStarted, onFinished)
@@ -202,7 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { VehicleStatus.valueOf(it.status).isPreviewAvailable }.getOrDefault(false)
             } ?: added.firstOrNull()
             if (firstPlayable == null) {
-                _statusBanner.value = "No vehicles found in $fileName"
+                _statusBanner.value = "لم يتم العثور على مركبات في $fileName"
                 onOpened(null)
             } else {
                 onOpened(firstPlayable.id)
@@ -215,7 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _onlineState.value = OnlineProcessState.Idle
         loadJob = viewModelScope.launch {
             val existing = allVehicles.value.firstOrNull { it.id == vehicleId }
-            _viewerState.value = ViewerUiState.Loading(existing?.displayName ?: "Decoding Vehicle...")
+            _viewerState.value = ViewerUiState.Loading(existing?.displayName ?: "جاري تجهيز المركبة...")
             val s = settings.first()
             val aesKey = parseAesKeyHex(s.aesKeyHex)
             when (val res = repository.loadVehicleForViewer(vehicleId, s.preferHiLod, aesKey)) {
@@ -230,13 +230,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val s = settings.first()
             if (!s.onlineProcessingEnabled) {
                 _onlineState.value = OnlineProcessState.Failed(
-                    "Enable Online Processing in Settings first."
+                    "فعّل المعالجة عبر الخادم من الإعدادات أولاً."
                 )
                 return@launch
             }
             val tmpArchive = repository.exportDlcToTempFileForOnline(vehicle)
             if (tmpArchive == null) {
-                _onlineState.value = OnlineProcessState.Failed("Unable to read source archive for upload.")
+                _onlineState.value = OnlineProcessState.Failed("تعذر قراءة ملف الأرشيف المصدر.")
                 return@launch
             }
             val destDir = java.io.File(getApplication<Application>().filesDir, "online_tmp/${vehicle.id}")
@@ -309,7 +309,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCache() {
         viewModelScope.launch {
             repository.clearAllCache()
-            _statusBanner.value = "Local cache and vehicle index cleared."
+            _statusBanner.value = "تم مسح الذاكرة المؤقتة وفهرس المركبات."
         }
     }
 

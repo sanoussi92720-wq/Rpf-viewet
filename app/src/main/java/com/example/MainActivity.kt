@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -36,13 +38,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,6 +60,7 @@ import androidx.navigation.toRoute
 import com.example.ui.FavoritesRoute
 import com.example.ui.FolderPickerRoute
 import com.example.ui.GalleryRoute
+import com.example.ui.GallerySortMode
 import com.example.ui.HomeRoute
 import com.example.ui.MainViewModel
 import com.example.ui.ScanningRoute
@@ -67,13 +73,13 @@ import com.example.ui.screens.ScanningProgressScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShowroomHomeScreen
 import com.example.ui.screens.VehicleViewerScreen
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.ChampagneGoldDark
-import com.example.ui.theme.CharcoalSurface
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.PlatinumText
+import com.example.ui.theme.GraphiteBg
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.S18CarGalleryTheme
-import com.example.ui.theme.SteelText
+import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.SoftAccentContainer
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -170,226 +176,232 @@ fun S18CarGalleryApp(
         currentDest?.hasRoute<ScanningRoute>() == true ||
         currentDest?.hasRoute<FolderPickerRoute>() == true
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg)
-    ) {
-        val useRail = maxWidth >= 700.dp
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(GraphiteBg)
+        ) {
+            val useRail = maxWidth >= 700.dp
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = ObsidianBg,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            contentWindowInsets = if (isFullScreenRoute) {
-                WindowInsets(0, 0, 0, 0)
-            } else {
-                WindowInsets.statusBars
-            },
-            bottomBar = {
-                if (!isFullScreenRoute && !useRail) {
-                    NavigationBar(
-                        containerColor = CharcoalSurface,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        tabs.forEach { tab ->
-                            val selected = currentDest?.hasRoute(tab.route::class) == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo<HomeRoute> { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = GraphiteBg,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                contentWindowInsets = if (isFullScreenRoute) {
+                    WindowInsets(0, 0, 0, 0)
+                } else {
+                    WindowInsets.statusBars
+                },
+                bottomBar = {
+                    if (!isFullScreenRoute && !useRail) {
+                        Column {
+                            HorizontalDivider(color = HairlineBorder, thickness = 1.dp)
+                            NavigationBar(
+                                containerColor = SlateSurface,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets.navigationBars
+                            ) {
+                                tabs.forEach { tab ->
+                                    val selected = currentDest?.hasRoute(tab.route::class) == true
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            navController.navigate(tab.route) {
+                                                popUpTo<HomeRoute> { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = stringResource(tab.labelRes)
+                                            )
+                                        },
+                                        label = { Text(stringResource(tab.labelRes)) },
+                                        modifier = Modifier.testTag(tab.tag),
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = InkPrimary,
+                                            selectedTextColor = InkPrimary,
+                                            indicatorColor = SoftAccentContainer,
+                                            unselectedIconColor = InkMuted,
+                                            unselectedTextColor = InkMuted
+                                        )
                                     )
-                                },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag(tab.tag),
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ChampagneGold,
-                                    selectedTextColor = ChampagneGold,
-                                    indicatorColor = ChampagneGoldDark,
-                                    unselectedIconColor = SteelText,
-                                    unselectedTextColor = SteelText
-                                )
-                            )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (!isFullScreenRoute && useRail) {
-                    NavigationRail(containerColor = CharcoalSurface) {
-                        tabs.forEach { tab ->
-                            val selected = currentDest?.hasRoute(tab.route::class) == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo<HomeRoute> { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(tab.labelRes)) },
-                                modifier = Modifier.testTag(tab.tag),
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ChampagneGold,
-                                    selectedTextColor = ChampagneGold,
-                                    indicatorColor = ChampagneGoldDark,
-                                    unselectedIconColor = SteelText,
-                                    unselectedTextColor = SteelText
-                                )
-                            )
-                        }
-                    }
-                }
-
-                NavHost(
-                    navController = navController,
-                    startDestination = HomeRoute,
-                    modifier = Modifier.weight(1f)
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    composable<HomeRoute> {
-                        ShowroomHomeScreen(
-                            vehicles = allVehicles,
-                            recentlyViewed = recentlyViewed,
-                            favoritesCount = favorites.size,
-                            settings = settings,
-                            onOpenFolderPicker = { navController.navigate(FolderPickerRoute) },
-                            onOpenSingleRpf = { singleRpfLauncher.launch(arrayOf("*/*")) },
-                            onRescanFolder = {
-                                viewModel.rescanSavedFolder(
-                                    onStarted = { navController.navigate(ScanningRoute) },
-                                    onFinished = { }
-                                )
-                            },
-                            onOpenGallery = { navController.navigate(GalleryRoute) },
-                            onOpenVehicle = { id -> navController.navigate(ViewerRoute(id)) },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) }
-                        )
-                    }
-
-                    composable<FolderPickerRoute> {
-                        FolderPickerScreen(
-                            savedFolderLabel = settings.savedFolderLabel,
-                            onBack = { navController.popBackStack() },
-                            onPickFolder = { folderLauncher.launch(null) },
-                            onPickSingleRpf = { singleRpfLauncher.launch(arrayOf("*/*")) },
-                            onRescanSaved = {
-                                viewModel.rescanSavedFolder(
-                                    onStarted = { navController.navigate(ScanningRoute) },
-                                    onFinished = { }
+                    if (!isFullScreenRoute && useRail) {
+                        NavigationRail(containerColor = SlateSurface) {
+                            tabs.forEach { tab ->
+                                val selected = currentDest?.hasRoute(tab.route::class) == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        navController.navigate(tab.route) {
+                                            popUpTo<HomeRoute> { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    },
+                                    label = { Text(stringResource(tab.labelRes)) },
+                                    modifier = Modifier.testTag(tab.tag),
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = InkPrimary,
+                                        selectedTextColor = InkPrimary,
+                                        indicatorColor = SoftAccentContainer,
+                                        unselectedIconColor = InkMuted,
+                                        unselectedTextColor = InkMuted
+                                    )
                                 )
                             }
-                        )
+                        }
                     }
 
-                    composable<ScanningRoute> {
-                        ScanningProgressScreen(
-                            progress = scanProgress,
-                            onContinueToGallery = {
-                                navController.navigate(GalleryRoute) {
-                                    popUpTo<HomeRoute>()
+                    NavHost(
+                        navController = navController,
+                        startDestination = HomeRoute,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        composable<HomeRoute> {
+                            ShowroomHomeScreen(
+                                vehicles = allVehicles,
+                                recentlyViewed = recentlyViewed,
+                                favoritesCount = favorites.size,
+                                settings = settings,
+                                onOpenFolderPicker = { navController.navigate(FolderPickerRoute) },
+                                onOpenSingleRpf = { singleRpfLauncher.launch(arrayOf("*/*")) },
+                                onRescanFolder = {
+                                    viewModel.rescanSavedFolder(
+                                        onStarted = { navController.navigate(ScanningRoute) },
+                                        onFinished = { }
+                                    )
+                                },
+                                onOpenGallery = { navController.navigate(GalleryRoute) },
+                                onOpenVehicle = { id -> navController.navigate(ViewerRoute(id)) },
+                                onToggleFavorite = { viewModel.toggleFavorite(it) }
+                            )
+                        }
+
+                        composable<FolderPickerRoute> {
+                            FolderPickerScreen(
+                                savedFolderLabel = settings.savedFolderLabel,
+                                onBack = { navController.popBackStack() },
+                                onPickFolder = { folderLauncher.launch(null) },
+                                onPickSingleRpf = { singleRpfLauncher.launch(arrayOf("*/*")) },
+                                onRescanSaved = {
+                                    viewModel.rescanSavedFolder(
+                                        onStarted = { navController.navigate(ScanningRoute) },
+                                        onFinished = { }
+                                    )
                                 }
-                            }
-                        )
-                    }
+                            )
+                        }
 
-                    composable<GalleryRoute> {
-                        GalleryScreen(
-                            vehicles = filteredGallery,
-                            searchQuery = searchQuery,
-                            sortMode = sortMode,
-                            filterMode = filterMode,
-                            hasSavedFolder = !settings.savedFolderUri.isNullOrBlank(),
-                            onSearchChange = viewModel::updateSearchQuery,
-                            onSortCycle = {
-                                val modes = com.example.ui.GallerySortMode.entries
-                                viewModel.updateSortMode(modes[(modes.indexOf(sortMode) + 1) % modes.size])
-                            },
-                            onFilterChange = viewModel::updateFilterMode,
-                            onRescan = {
-                                viewModel.rescanSavedFolder(
-                                    onStarted = { navController.navigate(ScanningRoute) },
-                                    onFinished = { }
-                                )
-                            },
-                            onSelectFolder = { navController.navigate(FolderPickerRoute) },
-                            onVehicleClick = { id -> navController.navigate(ViewerRoute(id)) },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) }
-                        )
-                    }
-
-                    composable<FavoritesRoute> {
-                        FavoritesScreen(
-                            favorites = favorites,
-                            recentlyViewed = recentlyViewed,
-                            onVehicleClick = { id -> navController.navigate(ViewerRoute(id)) },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) }
-                        )
-                    }
-
-                    composable<SettingsRoute> {
-                        SettingsScreen(
-                            settings = settings,
-                            onSelectFolder = { folderLauncher.launch(null) },
-                            onPreferHiLodChange = viewModel::setPreferHiLod,
-                            onAutoRotateChange = viewModel::setAutoRotateDefault,
-                            onBackdropChange = viewModel::setDefaultBackdrop,
-                            onOnlineEnabledChange = viewModel::setOnlineProcessingEnabled,
-                            onServerUrlChange = viewModel::setProcessingServerUrl,
-                            onAesKeyChange = viewModel::setAesKeyHex,
-                            onClearCache = viewModel::clearCache
-                        )
-                    }
-
-                    composable<ViewerRoute> { entry ->
-                        val route = entry.toRoute<ViewerRoute>()
-                        VehicleViewerScreen(
-                            vehicleId = route.vehicleId,
-                            viewerState = viewerState,
-                            onlineState = onlineState,
-                            initialBackdrop = settings.defaultBackdrop,
-                            initialAutoRotate = settings.autoRotateDefault,
-                            onLoadVehicle = viewModel::loadVehicle,
-                            onBack = { navController.popBackStack() },
-                            onPrevVehicle = {
-                                viewModel.getAdjacentVehicleId(route.vehicleId, -1)?.let { nextId ->
-                                    navController.navigate(ViewerRoute(nextId)) {
-                                        popUpTo<ViewerRoute> { inclusive = true }
+                        composable<ScanningRoute> {
+                            ScanningProgressScreen(
+                                progress = scanProgress,
+                                onContinueToGallery = {
+                                    navController.navigate(GalleryRoute) {
+                                        popUpTo<HomeRoute>()
                                     }
                                 }
-                            },
-                            onNextVehicle = {
-                                viewModel.getAdjacentVehicleId(route.vehicleId, +1)?.let { nextId ->
-                                    navController.navigate(ViewerRoute(nextId)) {
-                                        popUpTo<ViewerRoute> { inclusive = true }
+                            )
+                        }
+
+                        composable<GalleryRoute> {
+                            GalleryScreen(
+                                vehicles = filteredGallery,
+                                searchQuery = searchQuery,
+                                sortMode = sortMode,
+                                filterMode = filterMode,
+                                hasSavedFolder = !settings.savedFolderUri.isNullOrBlank(),
+                                onSearchChange = viewModel::updateSearchQuery,
+                                onSortCycle = {
+                                    val modes = GallerySortMode.entries
+                                    viewModel.updateSortMode(modes[(modes.indexOf(sortMode) + 1) % modes.size])
+                                },
+                                onFilterChange = viewModel::updateFilterMode,
+                                onRescan = {
+                                    viewModel.rescanSavedFolder(
+                                        onStarted = { navController.navigate(ScanningRoute) },
+                                        onFinished = { }
+                                    )
+                                },
+                                onSelectFolder = { navController.navigate(FolderPickerRoute) },
+                                onVehicleClick = { id -> navController.navigate(ViewerRoute(id)) },
+                                onToggleFavorite = { viewModel.toggleFavorite(it) }
+                            )
+                        }
+
+                        composable<FavoritesRoute> {
+                            FavoritesScreen(
+                                favorites = favorites,
+                                recentlyViewed = recentlyViewed,
+                                onVehicleClick = { id -> navController.navigate(ViewerRoute(id)) },
+                                onToggleFavorite = { viewModel.toggleFavorite(it) }
+                            )
+                        }
+
+                        composable<SettingsRoute> {
+                            SettingsScreen(
+                                settings = settings,
+                                onSelectFolder = { folderLauncher.launch(null) },
+                                onPreferHiLodChange = viewModel::setPreferHiLod,
+                                onAutoRotateChange = viewModel::setAutoRotateDefault,
+                                onBackdropChange = viewModel::setDefaultBackdrop,
+                                onOnlineEnabledChange = viewModel::setOnlineProcessingEnabled,
+                                onServerUrlChange = viewModel::setProcessingServerUrl,
+                                onAesKeyChange = viewModel::setAesKeyHex,
+                                onClearCache = viewModel::clearCache
+                            )
+                        }
+
+                        composable<ViewerRoute> { entry ->
+                            val route = entry.toRoute<ViewerRoute>()
+                            VehicleViewerScreen(
+                                vehicleId = route.vehicleId,
+                                viewerState = viewerState,
+                                onlineState = onlineState,
+                                initialBackdrop = settings.defaultBackdrop,
+                                initialAutoRotate = settings.autoRotateDefault,
+                                onLoadVehicle = viewModel::loadVehicle,
+                                onBack = { navController.popBackStack() },
+                                onPrevVehicle = {
+                                    viewModel.getAdjacentVehicleId(route.vehicleId, -1)?.let { nextId ->
+                                        navController.navigate(ViewerRoute(nextId)) {
+                                            popUpTo<ViewerRoute> { inclusive = true }
+                                        }
                                     }
-                                }
-                            },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            onRetryLocal = { viewModel.loadVehicle(route.vehicleId) },
-                            onProcessOnline = { viewModel.triggerOnlineProcessing(it) },
-                            onSaveThumbnail = viewModel::saveThumbnail
-                        )
+                                },
+                                onNextVehicle = {
+                                    viewModel.getAdjacentVehicleId(route.vehicleId, +1)?.let { nextId ->
+                                        navController.navigate(ViewerRoute(nextId)) {
+                                            popUpTo<ViewerRoute> { inclusive = true }
+                                        }
+                                    }
+                                },
+                                onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                onRetryLocal = { viewModel.loadVehicle(route.vehicleId) },
+                                onProcessOnline = { viewModel.triggerOnlineProcessing(it) },
+                                onSaveThumbnail = viewModel::saveThumbnail
+                            )
+                        }
                     }
                 }
             }

@@ -37,24 +37,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.scanner.ScanProgress
-import com.example.ui.theme.BrushedTitaniumBorder
-import com.example.ui.theme.CarbonCard
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.CharcoalSurface
-import com.example.ui.theme.ElevatedCarbon
-import com.example.ui.theme.EmeraldTelemetry
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.PlatinumText
-import com.example.ui.theme.RossoCrimson
-import com.example.ui.theme.SteelText
+import com.example.ui.theme.GraphiteBg
+import com.example.ui.theme.HairlineBorder
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.MatteCard
+import com.example.ui.theme.MutedError
+import com.example.ui.theme.MutedOk
+import com.example.ui.theme.SlateSurface
+import com.example.ui.theme.SoftAccent
+import com.example.ui.theme.SoftElevated
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,10 +72,10 @@ fun FolderPickerScreen(
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = ObsidianBg,
+        containerColor = GraphiteBg,
         topBar = {
             TopAppBar(
-                title = { Text("Select Mod Source", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("اختيار مصدر الإضافات", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("folder_picker_back")) {
                         Icon(
@@ -81,9 +85,9 @@ fun FolderPickerScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = CharcoalSurface,
-                    titleContentColor = PlatinumText,
-                    navigationIconContentColor = PlatinumText
+                    containerColor = SlateSurface,
+                    titleContentColor = InkPrimary,
+                    navigationIconContentColor = InkPrimary
                 )
             )
         }
@@ -99,46 +103,49 @@ fun FolderPickerScreen(
                     .widthIn(max = 640.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Surface(
-                    color = CarbonCard,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                    color = MatteCard,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, HairlineBorder)
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Outlined.AccountTree,
                                 contentDescription = null,
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(24.dp)
+                                tint = InkPrimary,
+                                modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Automatic Nested RPF Detection",
+                                text = "اكتشاف تلقائي للملفات",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = PlatinumText
+                                color = InkPrimary
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Select any parent folder using Android Storage Access Framework (no root required). S18 Car Gallery scans structures such as:",
+                            text = "اختر أي مجلد يحتوي على حزم المركبات، وسيتم فحص جميع المجلدات الفرعية والبحث عن ملفات dlc.rpf تلقائياً:",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = SteelText
+                            color = InkSecondary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            color = ObsidianBg,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BrushedTitaniumBorder)
-                        ) {
-                            Text(
-                                text = "/VehicleMods/Car01/dlc.rpf\n/VehicleMods/Car02/dlc.rpf\n/VehicleMods/Pack/Subfolder/dlc.rpf",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ChampagneGold,
-                                modifier = Modifier.padding(12.dp)
-                            )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = GraphiteBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, HairlineBorder)
+                            ) {
+                                Text(
+                                    text = "/VehicleMods/Car01/dlc.rpf\n/VehicleMods/Car02/dlc.rpf\n/VehicleMods/Pack/Subfolder/dlc.rpf",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = InkSecondary,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -147,35 +154,35 @@ fun FolderPickerScreen(
                     onClick = onPickFolder,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(54.dp)
                         .testTag("pick_folder_tree_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ChampagneGold,
-                        contentColor = ObsidianBg
+                        containerColor = SoftAccent,
+                        contentColor = GraphiteBg
                     )
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Browse Mod Collection Folder (50–100+ DLCs)", style = MaterialTheme.typography.labelLarge)
+                    Text("استعراض مجلد الإضافات", style = MaterialTheme.typography.labelLarge)
                 }
 
                 OutlinedButton(
                     onClick = onPickSingleRpf,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(52.dp)
                         .testTag("pick_single_rpf_button"),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrushedTitaniumBorder),
+                    border = BorderStroke(1.dp, HairlineBorder),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = CarbonCard,
-                        contentColor = PlatinumText
+                        containerColor = MatteCard,
+                        contentColor = InkPrimary
                     )
                 ) {
-                    Icon(Icons.Outlined.Inventory2, contentDescription = null, tint = ChampagneGold)
+                    Icon(Icons.Outlined.Inventory2, contentDescription = null, tint = InkSecondary)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Open Single dlc.rpf Package", style = MaterialTheme.typography.labelLarge)
+                    Text("فتح ملف dlc.rpf واحد", style = MaterialTheme.typography.labelLarge)
                 }
 
                 if (!savedFolderLabel.isNullOrBlank()) {
@@ -183,12 +190,16 @@ fun FolderPickerScreen(
                         onClick = onRescanSaved,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(50.dp)
                             .testTag("rescan_saved_folder_button"),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f))
+                        border = BorderStroke(1.dp, HairlineBorder)
                     ) {
-                        Text("Rescan \"$savedFolderLabel\"", style = MaterialTheme.typography.labelLarge, color = ChampagneGold)
+                        Text(
+                            text = "إعادة فحص \"$savedFolderLabel\"",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = InkPrimary
+                        )
                     }
                 }
             }
@@ -209,18 +220,18 @@ fun ScanningProgressScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBg)
+            .background(GraphiteBg)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
-            color = CarbonCard,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, BrushedTitaniumBorder)
+            color = MatteCard,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, HairlineBorder)
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,15 +239,15 @@ fun ScanningProgressScreen(
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = EmeraldTelemetry,
-                            modifier = Modifier.size(28.dp)
+                            tint = MutedOk,
+                            modifier = Modifier.size(26.dp)
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
                     }
-                    if (progress.isComplete) Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = if (progress.isComplete) "Archive Scan Complete" else "Scanning RPF7 Packages",
+                        text = if (progress.isComplete) "اكتمل فحص الملفات" else "جاري فحص حزم RPF7",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = PlatinumText
+                        color = InkPrimary
                     )
                 }
 
@@ -245,24 +256,24 @@ fun ScanningProgressScreen(
                         progress = { fraction },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp),
-                        color = ChampagneGold,
-                        trackColor = ElevatedCarbon
+                            .height(6.dp),
+                        color = SoftAccent,
+                        trackColor = SoftElevated
                     )
                 } else {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp),
-                        color = ChampagneGold,
-                        trackColor = ElevatedCarbon
+                            .height(6.dp),
+                        color = SoftAccent,
+                        trackColor = SoftElevated
                     )
                 }
 
                 Text(
                     text = progress.currentLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = ChampagneGold,
+                    color = InkSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -272,21 +283,21 @@ fun ScanningProgressScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ScanMetricPill(
-                        label = "ARCHIVES",
+                        label = "الأرشيفات",
                         value = "${progress.scannedRpfCount}/${progress.discoveredRpfCount}",
-                        color = PlatinumText,
+                        color = InkPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     ScanMetricPill(
-                        label = "VEHICLES",
+                        label = "المركبات",
                         value = progress.vehiclesDetected.toString(),
-                        color = EmeraldTelemetry,
+                        color = MutedOk,
                         modifier = Modifier.weight(1f)
                     )
                     ScanMetricPill(
-                        label = "SKIPPED",
+                        label = "متجاهلة",
                         value = progress.errorCount.toString(),
-                        color = if (progress.errorCount > 0) RossoCrimson else SteelText,
+                        color = if (progress.errorCount > 0) MutedError else InkSecondary,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -296,15 +307,15 @@ fun ScanningProgressScreen(
                         onClick = onContinueToGallery,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(50.dp)
                             .testTag("scan_view_gallery_button"),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ChampagneGold,
-                            contentColor = ObsidianBg
+                            containerColor = SoftAccent,
+                            contentColor = GraphiteBg
                         )
                     ) {
-                        Text("Open Vehicle Gallery", style = MaterialTheme.typography.labelLarge)
+                        Text("فتح معرض المركبات", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -321,13 +332,13 @@ private fun ScanMetricPill(
 ) {
     Surface(
         modifier = modifier,
-        color = ElevatedCarbon,
+        color = SoftElevated,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, BrushedTitaniumBorder)
+        border = BorderStroke(1.dp, HairlineBorder)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(value, style = MaterialTheme.typography.titleLarge, color = color)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = SteelText)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = InkSecondary)
         }
     }
 }

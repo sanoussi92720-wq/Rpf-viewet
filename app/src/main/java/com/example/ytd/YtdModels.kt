@@ -38,6 +38,7 @@ enum class RageTextureFormat(val code: UInt, val label: String) {
     DXGI_BC7_TYPELESS(97u, "BC7_TYPELESS"),
     DXGI_BC7_UNORM(98u, "BC7_UNORM"),
     DXGI_BC7_SRGB(99u, "BC7_SRGB"),
+    R8G8B8(20u, "R8G8B8"),
     A8R8G8B8(21u, "A8R8G8B8"),
     X8R8G8B8(22u, "X8R8G8B8"),
     R5G6B5(23u, "R5G6B5"),

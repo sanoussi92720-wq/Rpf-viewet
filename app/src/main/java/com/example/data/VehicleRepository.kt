@@ -156,6 +156,7 @@ class VehicleRepository(
         File(context.filesDir, "vehicle_cache_v2").deleteRecursively()
         File(context.filesDir, "vehicle_cache_v3").deleteRecursively()
         File(context.filesDir, "vehicle_cache_v4").deleteRecursively()
+        File(context.filesDir, "vehicle_cache_v5").deleteRecursively()
         File(context.filesDir, "thumbnails").deleteRecursively()
         dao.clearAll()
     }
@@ -179,16 +180,18 @@ class VehicleRepository(
                 thumbnailPath = null
             ),
             status = VehicleStatus.DECODE_FAILED,
-            errorTitle = "Vehicle Record Missing",
-            errorDetail = "The requested vehicle was not found in the local gallery index."
+            errorTitle = "المركبة غير موجودة",
+            errorDetail = "لم يتم العثور على المركبة المطلوبة في الفهرس المحلي."
         )
 
         val legacyV2Dir = File(context.filesDir, "vehicle_cache_v2/${vehicle.id}")
         if (legacyV2Dir.exists()) legacyV2Dir.deleteRecursively()
         val legacyV3Dir = File(context.filesDir, "vehicle_cache_v3/${vehicle.id}")
         if (legacyV3Dir.exists()) legacyV3Dir.deleteRecursively()
+        val legacyV4Dir = File(context.filesDir, "vehicle_cache_v4/${vehicle.id}")
+        if (legacyV4Dir.exists()) legacyV4Dir.deleteRecursively()
 
-        val cacheDir = File(context.filesDir, "vehicle_cache_v4/${vehicle.id}")
+        val cacheDir = File(context.filesDir, "vehicle_cache_v5/${vehicle.id}")
         val cachedYft = File(cacheDir, "model.rsc7")
         val cachedBaseYft = File(cacheDir, "model_base.rsc7")
         val cachedMetaFile = File(cacheDir, "source_name.txt")
@@ -274,11 +277,30 @@ class VehicleRepository(
                     }
                 ).distinct().take(40)
 
+            val materialDiagnostics = rawModel.materials.take(32).map { mat ->
+                val diffCandidates = (listOfNotNull(mat.diffuseTextureName) + mat.candidateDiffuseTextures).distinct()
+                val texDesc = when {
+                    diffCandidates.isEmpty() -> {
+                        val t = mat.shaderDiffuseTint
+                        if (t != null) "tint(${"%.2f".format(t[0])},${"%.2f".format(t[1])},${"%.2f".format(t[2])})"
+                        else "shader-only"
+                    }
+                    else -> {
+                        val matched = diffCandidates.firstOrNull { cand ->
+                            decodedTxd?.find(cand) != null || rawModel.embeddedTextures?.find(cand) != null
+                        }
+                        if (matched != null) "$matched [OK]" else "${diffCandidates.first()} [MISSING]"
+                    }
+                }
+                "#${mat.index} ${mat.shaderName} -> $texDesc (${mat.materialType.name})"
+            }
+
             val decodedModel = rawModel.copy(
                 diagnostics = rawModel.diagnostics.copy(
                     loadedTextureNames = resolvedLoaded.toList().sorted(),
                     missingTextureNames = resolvedMissing.toList().sorted(),
                     failedPartDetails = combinedFailedDetails,
+                    materialDiagnostics = materialDiagnostics,
                     sourceModelFile = sourceModelFile
                 )
             )
@@ -299,19 +321,19 @@ class VehicleRepository(
             val updated = dao.getById(vehicle.id) ?: vehicle
             VehicleLoadResult.Success(updated, decodedModel, decodedTxd, warnings)
         } catch (e: RpfException.EncryptedArchive) {
-            failAndRecord(vehicle, VehicleStatus.ENCRYPTED_ARCHIVE, "Encrypted RPF Archive", e.message ?: "Archive is encrypted")
+            failAndRecord(vehicle, VehicleStatus.ENCRYPTED_ARCHIVE, "أرشيف RPF مشفر", e.message ?: "الأرشيف مشفر ويتطلب مفتاح فك التشفير")
         } catch (e: RpfException.InvalidMagic) {
-            failAndRecord(vehicle, VehicleStatus.CORRUPTED_ARCHIVE, "Invalid RPF7 File", e.message ?: "Invalid header")
+            failAndRecord(vehicle, VehicleStatus.CORRUPTED_ARCHIVE, "ملف RPF7 غير صالح", e.message ?: "ترويسة الملف غير صالحة")
         } catch (e: RpfException) {
-            failAndRecord(vehicle, VehicleStatus.CORRUPTED_ARCHIVE, "Corrupted Archive", e.message ?: "Archive read failed")
+            failAndRecord(vehicle, VehicleStatus.CORRUPTED_ARCHIVE, "أرشيف تالف", e.message ?: "تعذر قراءة الأرشيف")
         } catch (e: YftException.UnsupportedVersion) {
-            failAndRecord(vehicle, VehicleStatus.UNSUPPORTED_YFT, "Unsupported YFT Version", e.message ?: "Unsupported version")
+            failAndRecord(vehicle, VehicleStatus.UNSUPPORTED_YFT, "إصدار YFT غير مدعوم", e.message ?: "الإصدار غير مدعوم")
         } catch (e: YftException) {
-            failAndRecord(vehicle, VehicleStatus.DECODE_FAILED, "YFT Decode Failure", e.message ?: "Failed to decode geometry")
+            failAndRecord(vehicle, VehicleStatus.DECODE_FAILED, "فشل فك نموذج YFT", e.message ?: "تعذر فك هندسة المركبة")
         } catch (e: OutOfMemoryError) {
-            failAndRecord(vehicle, VehicleStatus.OUT_OF_MEMORY, "Insufficient Memory", "Vehicle buffers exceeded device heap memory")
+            failAndRecord(vehicle, VehicleStatus.OUT_OF_MEMORY, "الذاكرة غير كافية", "حجم بيانات المركبة يتجاوز الذاكرة المتاحة")
         } catch (e: Exception) {
-            failAndRecord(vehicle, VehicleStatus.DECODE_FAILED, "Vehicle Load Error", e.message ?: "Unexpected failure")
+            failAndRecord(vehicle, VehicleStatus.DECODE_FAILED, "خطأ في تحميل المركبة", e.message ?: "حدث خطأ غير متوقع")
         }
     }
 
@@ -497,47 +519,54 @@ class VehicleRepository(
                             }
                         }
 
-                        // 3b. Load remaining fallback .ytd files from single-vehicle/small archives or matching prefixes
+                        // 3b. Load remaining fallback .ytd files from single-vehicle/small archives, shared dictionaries, or matching prefixes
                         val modelLow = vehicle.modelName.lowercase()
+                        val sharedKeywords = listOf("share", "common", "wheel", "tire", "tyre", "interior", "engine", "bike", "moto", "tex")
                         for (y in allYtdsInArch) {
                             val lowStem = y.name.lowercase().removeSuffix(".ytd")
                             val matchesModel = lowStem.contains(modelLow) || (baseTxdName.length >= 3 && lowStem.contains(baseTxdName))
-                            if (matchesModel || (!foundPrimary && allYtdsInArch.size <= 8)) {
+                            val matchesShared = sharedKeywords.any { lowStem.contains(it) }
+                            if (matchesModel || matchesShared || ((!foundPrimary || !foundHi) && allYtdsInArch.size <= 24)) {
                                 addYtdTo(lowPriorityYtds, arch, "arch", y)
                             }
                         }
-                        if (!foundPrimary) {
-                            for (y in allYtdsInRoot) {
-                                val lowStem = y.name.lowercase().removeSuffix(".ytd")
-                                val matchesModel = lowStem.contains(modelLow) || (baseTxdName.length >= 3 && lowStem.contains(baseTxdName))
-                                if (matchesModel || allYtdsInRoot.size <= 6) {
-                                    addYtdTo(lowPriorityYtds, root, "root", y)
-                                }
+                        for (y in allYtdsInRoot) {
+                            val lowStem = y.name.lowercase().removeSuffix(".ytd")
+                            val matchesModel = lowStem.contains(modelLow) || (baseTxdName.length >= 3 && lowStem.contains(baseTxdName))
+                            val matchesShared = sharedKeywords.any { lowStem.contains(it) }
+                            if (matchesModel || matchesShared || (!foundPrimary && allYtdsInRoot.size <= 16)) {
+                                addYtdTo(lowPriorityYtds, root, "root", y)
                             }
                         }
 
-                        // 4. Fallback: search sibling nested .rpf files in dlc.rpf if primary or +hi YTD wasn't found yet
-                        if (!foundPrimary || !foundHi) {
-                            val siblingRpfs = root.findByExtension(".rpf")
-                                .filterIsInstance<RpfEntry.BinaryFile>()
-                                .filter { !it.path.equals(vehicle.nestedRpfPath, ignoreCase = true) }
-                            for (sibEntry in siblingRpfs) {
-                                runCatching {
-                                    root.openNestedRpf(sibEntry, tmpDir).use { sib ->
-                                        val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
-                                        for (y in sibYtds) {
-                                            val low = y.name.lowercase()
-                                            when {
-                                                low in hiYtdNames -> addYtdTo(hiYtds, sib, "sib_${sibEntry.name}", y)
-                                                low in primaryFileNames -> addYtdTo(primaryYtds, sib, "sib_${sibEntry.name}", y)
-                                                low.contains("vehshare") || parentChain.any { low == "$it.ytd" } ->
-                                                    addYtdTo(lowPriorityYtds, sib, "sib_${sibEntry.name}", y)
-                                            }
+                        // 4. Search sibling nested .rpf files in dlc.rpf for shared/primary/+hi YTDs
+                        val siblingRpfs = root.findByExtension(".rpf")
+                            .filterIsInstance<RpfEntry.BinaryFile>()
+                            .filter { !it.path.equals(vehicle.nestedRpfPath, ignoreCase = true) }
+                        for (sibEntry in siblingRpfs) {
+                            val sibLow = sibEntry.name.lowercase()
+                            val likelyTextureRpf = !foundPrimary || !foundHi ||
+                                sibLow.contains("tex") || sibLow.contains("share") || sibLow.contains("veh")
+                            if (!likelyTextureRpf) continue
+                            runCatching {
+                                root.openNestedRpf(sibEntry, tmpDir).use { sib ->
+                                    val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
+                                    for (y in sibYtds) {
+                                        val low = y.name.lowercase()
+                                        val lowStem = low.removeSuffix(".ytd")
+                                        when {
+                                            low in hiYtdNames -> addYtdTo(hiYtds, sib, "sib_${sibEntry.name}", y)
+                                            low in primaryFileNames -> addYtdTo(primaryYtds, sib, "sib_${sibEntry.name}", y)
+                                            low.contains("vehshare") ||
+                                                parentChain.any { low == "$it.ytd" } ||
+                                                lowStem.contains(modelLow) ||
+                                                ((!foundPrimary || !foundHi) && sibYtds.size <= 16) ->
+                                                addYtdTo(lowPriorityYtds, sib, "sib_${sibEntry.name}", y)
                                         }
                                     }
-                                }.onFailure { err ->
-                                    extractWarnings.add("Sibling RPF ${sibEntry.name} warning: ${err.message}")
                                 }
+                            }.onFailure { err ->
+                                extractWarnings.add("Sibling RPF ${sibEntry.name} warning: ${err.message}")
                             }
                         }
 
