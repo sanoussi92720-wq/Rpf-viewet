@@ -32,7 +32,8 @@ data class VehicleMetaEntry(
 }
 
 object VehiclesMetaParser {
-    private fun openXmlStream(xmlBytes: ByteArray): ByteArrayInputStream {
+    private fun openXmlStream(rawBytes: ByteArray): ByteArrayInputStream {
+        val xmlBytes = Rbf0Parser.toXmlBytesIfRbf0(rawBytes)
         // Strip UTF-8 BOM if present; XmlPullParser(..., null) handles UTF-8 / UTF-16 BOMs and <?xml encoding=...?>
         return if (xmlBytes.size >= 3 &&
             xmlBytes[0] == 0xEF.toByte() &&

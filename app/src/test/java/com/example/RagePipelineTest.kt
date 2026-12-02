@@ -947,6 +947,204 @@ class RagePipelineTest {
         assertEquals(0x00, rgba[2 * 4 + 2].toInt() and 0xFF) // row 1 px 0 B == 0
     }
 
+    @Test
+    fun `frag children with swapped BoneID ge 512 at 0x18 and orphan wheel bones are all decoded`() {
+        val sys = ByteBuffer.allocate(0x1600).order(ByteOrder.LITTLE_ENDIAN)
+        val sysBase = 0x50000000L
+        val gfxBase = 0x60000000L
+
+        fun writeModel(lodListOff: Int, modelOff: Int, geomOff: Int, vbOff: Int, ibOff: Int, declOff: Int) {
+            sys.position(lodListOff)
+            sys.putLong(sysBase + lodListOff + 0x10); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(lodListOff + 0x10); sys.putLong(sysBase + modelOff)
+            sys.position(modelOff + 0x08); sys.putLong(sysBase + modelOff + 0x30); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(modelOff + 0x20); sys.putLong(sysBase + modelOff + 0x38)
+            sys.position(modelOff + 0x30); sys.putLong(sysBase + geomOff)
+            sys.position(modelOff + 0x38); sys.putShort(0)
+            sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+            sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+            sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+            sys.position(vbOff + 0x08); sys.putShort(32)
+            sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+            sys.position(vbOff + 0x18); sys.putInt(3)
+            sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+            sys.position(declOff)
+            sys.putInt(0x49); sys.putShort(32); sys.put(0); sys.put(3)
+            sys.putLong((6L shl 0) or (6L shl 12) or (5L shl 24))
+            sys.position(ibOff + 0x08); sys.putInt(3)
+            sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+        }
+
+        // FragType -> Drawable at 0x100, PhysicsLODGroup at 0x900
+        sys.position(0x30); sys.putLong(sysBase + 0x100)
+        sys.position(0xF0); sys.putLong(sysBase + 0x900)
+
+        // Drawable at 0x100 -> ShaderGroup 0x180, Skeleton 0x600, LOD0 0x480
+        sys.position(0x100 + 0x10); sys.putLong(sysBase + 0x180); sys.putLong(sysBase + 0x600)
+        sys.position(0x100 + 0x50); sys.putLong(sysBase + 0x480)
+
+        // ShaderGroup with 2 shaders: vehicle_paint3 (Primary) and vehicle_paint1_carbon_enveff (DARK_TRIM)
+        sys.position(0x180 + 0x08); sys.putLong(0L)
+        sys.putLong(sysBase + 0x1A0); sys.putShort(2); sys.putShort(2); sys.putInt(0)
+        sys.position(0x1A0); sys.putLong(sysBase + 0x1C0); sys.putLong(sysBase + 0x200)
+        sys.position(0x1C0); sys.putLong(0L); sys.putInt(JenkinsHash.hash("vehicle_paint3").toInt())
+        sys.put(0); sys.put(0); sys.putShort(0); sys.putShort(0); sys.putShort(0); sys.putInt(0)
+        sys.putInt(JenkinsHash.hash("vehicle_paint3.sps").toInt())
+        sys.position(0x200); sys.putLong(0L); sys.putInt(JenkinsHash.hash("vehicle_paint1_carbon_enveff").toInt())
+        sys.put(0); sys.put(0); sys.putShort(0); sys.putShort(0); sys.putShort(0); sys.putInt(0)
+        sys.putInt(JenkinsHash.hash("vehicle_paint1_carbon_enveff.sps").toInt())
+
+        writeModel(0x480, 0x4A0, 0x4E0, 0x560, 0x5A0, 0x5D0)
+
+        // Skeleton at 0x600 with 5 80-byte bones: chassis (id=1495), wheel_lf (id=24818), wheel_rf (id=24819), wheel_lr (id=24820), wheel_rr (id=24821)
+        sys.position(0x600 + 0x20); sys.putLong(sysBase + 0x670)
+        sys.position(0x600 + 0x5E); sys.putShort(5)
+        fun writeBone80(slot: Int, tx: Float, ty: Float, tz: Float, bId: Int, name: String) {
+            val off = 0x670 + slot * 80
+            val nameOff = 0x820 + slot * 16
+            sys.position(off)
+            sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+            sys.putFloat(tx); sys.putFloat(ty); sys.putFloat(tz); sys.putFloat(1f)
+            sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+            sys.putShort(-1); sys.putShort(if (slot == 0) -1 else 0); sys.putShort(0); sys.putShort(0)
+            sys.putLong(sysBase + nameOff); sys.putShort(0); sys.putShort(bId.toShort())
+            sys.position(nameOff); sys.put(name.toByteArray(Charsets.US_ASCII)); sys.put(0)
+        }
+        writeBone80(0, 0f, 0f, 0f, 1495, "chassis")
+        writeBone80(1, -0.85f, 1.35f, 0.35f, 24818, "wheel_lf")
+        writeBone80(2, 0.85f, 1.35f, 0.35f, 24819, "wheel_rf")
+        writeBone80(3, -0.85f, -1.35f, 0.35f, 24820, "wheel_lr")
+        writeBone80(4, 0.85f, -1.35f, 0.35f, 24821, "wheel_rr")
+
+        // PhysicsLODGroup at 0x900 -> PhysicsLOD1 at 0x920
+        sys.position(0x900 + 0x10); sys.putLong(sysBase + 0x920)
+        sys.position(0x920 + 0xC8); sys.putLong(sysBase + 0xA60); sys.putLong(sysBase + 0xA80)
+        sys.position(0x920 + 0x114); sys.put(2); sys.put(2); sys.put(2); sys.put(2) // 2 groups, 2 children
+
+        // Groups 0 ("chassis") & 1 ("wheel_lf")
+        sys.position(0xA60); sys.putLong(sysBase + 0xB00); sys.putLong(sysBase + 0xB80)
+        sys.position(0xB00 + 0x66); sys.put(0); sys.put(1)
+        sys.position(0xB00 + 0x70); sys.put("chassis".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        sys.position(0xB80 + 0x66); sys.put(1); sys.put(1)
+        sys.position(0xB80 + 0x70); sys.put("wheel_lf".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        // Children 0 & 1 stored with SWAPPED layout: +0x18 = BoneID (>= 512!), +0x1A = GroupIndex!
+        sys.position(0xA80); sys.putLong(sysBase + 0xC00); sys.putLong(sysBase + 0xCC0)
+        sys.position(0xC00 + 0x18); sys.putShort(1495.toShort()); sys.putShort(0) // BoneID=1495 >= 512!
+        sys.position(0xC00 + 0xA0); sys.putLong(sysBase + 0xE00)
+        sys.position(0xE00 + 0x50); sys.putLong(sysBase + 0xE80)
+        writeModel(0xE80, 0xEA0, 0xEE0, 0xF60, 0xFA0, 0xFD0)
+
+        sys.position(0xCC0 + 0x18); sys.putShort(24818.toShort()); sys.putShort(1) // BoneID=24818 >= 512!
+        sys.position(0xCC0 + 0xA0); sys.putLong(sysBase + 0x1100)
+        sys.position(0x1100 + 0x50); sys.putLong(sysBase + 0x1180)
+        writeModel(0x1180, 0x11A0, 0x11E0, 0x1260, 0x12A0, 0x12D0)
+
+        val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) {
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(0f)
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(1f)
+            gfx.putFloat(0f); gfx.putFloat(0f)
+        }
+        gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+        val built = Rsc7Bytes(162, sys.array(), gfx.array())
+        val payload = com.example.rpf.Rsc7Payload(
+            com.example.rpf.Rsc7Header(Rpf7Archive.RSC7_MAGIC, 162, built.sysFlags, built.gfxFlags, sys.capacity(), gfx.capacity()),
+            sys.array(),
+            gfx.array()
+        )
+        val decoded = YftDecoder.decode(payload, "bmwm8")
+
+        // Verify vehicle_paint3 maps to primary layer 1 and vehicle_paint1_carbon_enveff maps to DARK_TRIM
+        assertEquals(VehicleMaterialType.CAR_PAINT, decoded.materials[0].materialType)
+        assertEquals(1, decoded.materials[0].paintLayer)
+        assertEquals(VehicleMaterialType.DARK_TRIM, decoded.materials[1].materialType)
+
+        // Primary body + 2 FragChildren (chassis + wheel_lf) + 3 orphan wheel skeleton bones (wheel_rf, wheel_lr, wheel_rr) = 6 submeshes
+        assertEquals(6, decoded.subMeshes.size)
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_lf_") })
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_rf_") })
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_lr_") })
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_rr_") })
+        assertEquals(0, decoded.diagnostics.failedOrUnsupportedParts)
+    }
+
+    @Test
+    fun `rbf0 binary carvariations, item value indices, and ytd format 60 disambiguation work`() {
+        // 1. YTD code 60u disambiguation
+        assertEquals(RageTextureFormat.R8, RageTextureFormat.fromCode(60u, width = 64, stride = 64))
+        assertEquals(RageTextureFormat.V8U8, RageTextureFormat.fromCode(60u, width = 64, stride = 128))
+
+        // 2. CarVariations XML with <Item value="..."/> children and -1 sentinel
+        val itemXml = """
+            <CVehicleModelInfoVariation>
+              <variationData>
+                <Item>
+                  <modelName>bmwm8</modelName>
+                  <colors>
+                    <Item>
+                      <indices>
+                        <Item value="73"/>
+                        <Item value="0"/>
+                        <Item value="-1"/>
+                        <Item value="156"/>
+                        <Item value="-1"/>
+                      </indices>
+                    </Item>
+                  </colors>
+                </Item>
+              </variationData>
+            </CVehicleModelInfoVariation>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val parsedXmlVars = com.example.scanner.CarVariationsParser.parseCarVariations(itemXml)
+        val bmwm8Colors = parsedXmlVars["bmwm8"]
+        assertNotNull(bmwm8Colors)
+        assertEquals(0x23 / 255f, bmwm8Colors!!.primaryRgb[0], 0.01f)
+        assertEquals(0x54 / 255f, bmwm8Colors.primaryRgb[1], 0.01f)
+        assertEquals(0xA1 / 255f, bmwm8Colors.primaryRgb[2], 0.01f)
+        assertTrue(bmwm8Colors.interiorRgb == null)
+
+        // 3. Binary RBF0 carvariations stream
+        val rbf = ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN)
+        fun writeDesc(idx: Int, type: Int, name: String) {
+            rbf.put(idx.toByte())
+            rbf.put(type.toByte())
+            val b = name.toByteArray(Charsets.UTF_8)
+            rbf.putShort(b.size.toShort())
+            rbf.put(b)
+        }
+        fun writeStructHdr(pendingAttrs: Int = 0) {
+            rbf.putShort(pendingAttrs.toShort()); rbf.putShort(0); rbf.putShort(0)
+        }
+        fun writeClose() { rbf.put(0xFF.toByte()); rbf.put(0xFF.toByte()) }
+
+        rbf.put("RBF0".toByteArray(Charsets.US_ASCII))
+        writeDesc(0, 0x00, "CVehicleModelInfoVariation"); writeStructHdr()
+        writeDesc(1, 0x00, "variationData"); writeStructHdr()
+        writeDesc(2, 0x00, "Item"); writeStructHdr()
+        writeDesc(3, 0x60, "modelName"); rbf.putShort(5); rbf.put("bmwm8".toByteArray(Charsets.US_ASCII))
+        writeDesc(4, 0x00, "colors"); writeStructHdr()
+        rbf.put(2); rbf.put(0); writeStructHdr() // reuse Item
+        writeDesc(5, 0x00, "indices"); writeStructHdr(1)
+        writeDesc(6, 0x60, "content"); rbf.putShort(10); rbf.put("char_array".toByteArray(Charsets.US_ASCII))
+        rbf.put(0xFD.toByte()); rbf.put(0xFF.toByte()); rbf.putInt(4)
+        rbf.put(73); rbf.put(0); rbf.put(0); rbf.put(156.toByte())
+        writeClose() // indices
+        writeClose() // colors Item
+        writeClose() // colors
+        writeClose() // variation Item
+        writeClose() // variationData
+        writeClose() // root
+
+        val rbfBytes = rbf.array().copyOfRange(0, rbf.position())
+        val parsedRbfVars = com.example.scanner.CarVariationsParser.parseCarVariations(rbfBytes)
+        val rbfBmwm8 = parsedRbfVars["bmwm8"]
+        assertNotNull(rbfBmwm8)
+        assertEquals(0x23 / 255f, rbfBmwm8!!.primaryRgb[0], 0.01f)
+        assertEquals(0xA1 / 255f, rbfBmwm8.primaryRgb[2], 0.01f)
+    }
+
     // --- Test Binary Builders for Spec-Compliant RPF7 / RSC7 ---
 
     private sealed class RpfPayload {

@@ -70,6 +70,10 @@ enum class RageTextureFormat(val code: UInt, val label: String) {
             if (code == 28u && width > 0 && stride > 0 && stride <= width * 2) {
                 return A8
             }
+            // Disambiguate code 60: D3DFMT_V8U8 (2 bpp) vs DXGI_FORMAT_R8_TYPELESS (1 bpp)
+            if (code == 60u && width > 0 && stride in 1..width) {
+                return R8
+            }
             return entries.firstOrNull { it.code == code } ?: UNKNOWN
         }
     }

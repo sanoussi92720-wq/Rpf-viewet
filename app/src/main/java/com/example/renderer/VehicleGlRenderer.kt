@@ -304,6 +304,7 @@ class VehicleGlRenderer(
             !hasTexture -> 0
             isLivery -> 0
             m.materialType == VehicleMaterialType.CAR_PAINT && mesh.diffuseIsNeutral -> 1
+            m.materialType == VehicleMaterialType.DARK_TRIM && mesh.diffuseIsNeutral -> 1
             mesh.diffuseIsNeutral && isNonIdentityTint(m.shaderDiffuseTint) -> 1
             else -> 0
         }
@@ -374,6 +375,12 @@ class VehicleGlRenderer(
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
     }
 
+    private fun isDarkTint(tint: FloatArray?): Boolean {
+        if (!isUsableTint(tint) || tint == null) return false
+        val lum = 0.299f * tint[0] + 0.587f * tint[1] + 0.114f * tint[2]
+        return lum < 0.45f
+    }
+
     private fun resolveMaterialRgba(
         model: DecodedVehicleModel?,
         m: VehicleMaterial,
@@ -383,8 +390,6 @@ class VehicleGlRenderer(
     ): FloatArray {
         if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral || m.isLivery)) {
             if (paint == ShowroomPaintFinish.ORIGINAL) {
-                val tint = m.shaderDiffuseTint
-                if (isNonIdentityTint(tint)) return tint!!
                 val orig = model?.originalColors
                 if (orig != null) {
                     val rgb = when (m.paintLayer) {
@@ -395,6 +400,8 @@ class VehicleGlRenderer(
                     }
                     return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
                 }
+                val tint = m.shaderDiffuseTint
+                if (isNonIdentityTint(tint)) return tint!!
                 return if (isUsableTint(tint)) tint!! else m.baseColorRgba
             }
             val orig = model?.originalColors
@@ -407,6 +414,14 @@ class VehicleGlRenderer(
             return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
         }
         val tint = m.shaderDiffuseTint
+        if (m.materialType == VehicleMaterialType.DARK_TRIM) {
+            if (hasTexture && diffuseIsNeutral) {
+                return if (isDarkTint(tint)) tint!! else floatArrayOf(0.22f, 0.23f, 0.26f, 1.0f)
+            }
+            if (!hasTexture) {
+                return if (isDarkTint(tint)) tint!! else m.baseColorRgba
+            }
+        }
         if (hasTexture && diffuseIsNeutral && isNonIdentityTint(tint)) {
             return tint!!
         }

@@ -92,6 +92,7 @@ object YftDecoder {
         val decodedChildKeys = LinkedHashSet<String>()
         val decodedExtraKeys = LinkedHashSet<String>()
         val deferredChildFailures = LinkedHashMap<String, String>()
+        val wheelTemplates = mutableListOf<WheelTemplateCandidate>()
         var childCount = 0
 
         // 2. Decode FragType PhysicsLOD Children (UndamagedEntity: wheels, forks, doors, hood, trunk, bumpers, lights, glass)
@@ -105,6 +106,7 @@ object YftDecoder {
                 allSubMeshes = allSubMeshes,
                 decodedChildKeys = decodedChildKeys,
                 deferredFailures = deferredChildFailures,
+                wheelTemplates = wheelTemplates,
                 txdAccumulator = { extraTxd ->
                     mergedEmbeddedTxd = mergeOptionalTxd(mergedEmbeddedTxd, extraTxd)
                 },
@@ -125,6 +127,7 @@ object YftDecoder {
                 allMaterials = allMaterials,
                 allSubMeshes = allSubMeshes,
                 decodedExtraKeys = decodedExtraKeys,
+                wheelTemplates = wheelTemplates,
                 txdAccumulator = { extraTxd ->
                     mergedEmbeddedTxd = mergeOptionalTxd(mergedEmbeddedTxd, extraTxd)
                 },
@@ -134,6 +137,7 @@ object YftDecoder {
         }
 
         // 3. Supplement any missing/null FragTypeChildren (e.g. wheels split into base .yft) or ExtraDrawables from base .yft
+        var fallbackMetaPair: Pair<List<VehicleMaterial>, Int>? = null
         if (!isDrawableOnly && fallbackBasePayload != null) {
             try {
                 val baseReader = ResourceDataReader(fallbackBasePayload)
@@ -150,6 +154,7 @@ object YftDecoder {
                     }
                     val effectiveFallbackMats = if (baseMats.isNotEmpty()) baseMats else primary.materials
                     val effectiveFallbackOffset = if (baseMats.isNotEmpty()) baseMatOffset else 0
+                    fallbackMetaPair = effectiveFallbackMats to effectiveFallbackOffset
                     val beforeExtraSize = allSubMeshes.size
 
                     val baseChildren = decodeFragChildren(
@@ -161,6 +166,7 @@ object YftDecoder {
                         allSubMeshes = allSubMeshes,
                         decodedChildKeys = decodedChildKeys,
                         deferredFailures = deferredChildFailures,
+                        wheelTemplates = wheelTemplates,
                         txdAccumulator = { extraTxd ->
                             mergedEmbeddedTxd = mergeOptionalTxd(mergedEmbeddedTxd, extraTxd)
                         },
@@ -177,6 +183,7 @@ object YftDecoder {
                         allMaterials = allMaterials,
                         allSubMeshes = allSubMeshes,
                         decodedExtraKeys = decodedExtraKeys,
+                        wheelTemplates = wheelTemplates,
                         txdAccumulator = { extraTxd ->
                             mergedEmbeddedTxd = mergeOptionalTxd(mergedEmbeddedTxd, extraTxd)
                         },
@@ -193,6 +200,25 @@ object YftDecoder {
             } catch (e: Exception) {
                 warnings.add("Base .yft merge warning: ${e.message}")
             }
+        }
+
+        // 3b. Instantiate any orphan wheel_* skeleton bones that have no submesh yet using discovered wheel templates
+        if (!isDrawableOnly && wheelTemplates.isNotEmpty() && primary.bones.isNotEmpty()) {
+            childCount += instantiateOrphanWheelBones(
+                bones = primary.bones,
+                wheelTemplates = wheelTemplates,
+                fallbackMaterials = fallbackMetaPair?.first ?: primary.materials,
+                fallbackMaterialIndexOffset = fallbackMetaPair?.second ?: 0,
+                allMaterials = allMaterials,
+                allSubMeshes = allSubMeshes,
+                decodedChildKeys = decodedChildKeys,
+                deferredFailures = deferredChildFailures,
+                txdAccumulator = { extraTxd ->
+                    mergedEmbeddedTxd = mergeOptionalTxd(mergedEmbeddedTxd, extraTxd)
+                },
+                stats = stats,
+                warnings = warnings
+            )
         }
 
         // Record only unrecovered FragTypeChild failures so base-.yft recoveries aren't marked failed
@@ -422,6 +448,119 @@ object YftDecoder {
         return DrawableDecodeBundle(chosenLod, availableLods, subMeshes, ownMaterials, embeddedTxd, ownBones)
     }
 
+    private data class WheelTemplateCandidate(
+        val reader: ResourceDataReader,
+        val drawablePtr: Long,
+        val nameLow: String
+    )
+
+    private fun isWheelName(name: String): Boolean {
+        val low = name.lowercase()
+        return low == "wheel" ||
+            low.startsWith("wheel_") ||
+            low.startsWith("wheellf") || low.startsWith("wheelrf") ||
+            low.startsWith("wheellr") || low.startsWith("wheelrr") ||
+            low.startsWith("wheelfl") || low.startsWith("wheelfr") ||
+            low.startsWith("wheelrl") ||
+            low.startsWith("tyre_") || low.startsWith("tire_")
+    }
+
+    private fun isRearWheelName(low: String): Boolean {
+        return low.startsWith("wheel_lr") || low.startsWith("wheel_rr") ||
+            low.startsWith("wheel_lm") || low.startsWith("wheel_rm") ||
+            low == "wheel_r" ||
+            low.endsWith("lr") || low.endsWith("rr") || low.endsWith("rl")
+    }
+
+    private fun isFrontWheelName(low: String): Boolean {
+        return low.startsWith("wheel_lf") || low.startsWith("wheel_rf") ||
+            low == "wheel_f" ||
+            low.endsWith("lf") || low.endsWith("rf") ||
+            low.endsWith("fl") || low.endsWith("fr")
+    }
+
+    private fun isRightWheelName(low: String): Boolean {
+        return low.startsWith("wheel_rf") || low.startsWith("wheel_rr") ||
+            low.startsWith("wheel_rm") ||
+            low.endsWith("rf") || low.endsWith("rr") || low.endsWith("fr")
+    }
+
+    private fun instantiateOrphanWheelBones(
+        bones: List<VehicleBone>,
+        wheelTemplates: List<WheelTemplateCandidate>,
+        fallbackMaterials: List<VehicleMaterial>,
+        fallbackMaterialIndexOffset: Int,
+        allMaterials: MutableList<VehicleMaterial>,
+        allSubMeshes: MutableList<DecodedSubMesh>,
+        decodedChildKeys: MutableSet<String>,
+        deferredFailures: MutableMap<String, String>,
+        txdAccumulator: (DecodedTextureDictionary?) -> Unit,
+        stats: DecodeStats,
+        warnings: MutableList<String>
+    ): Int {
+        var added = 0
+        val frontTmpl = wheelTemplates.firstOrNull { isFrontWheelName(it.nameLow) } ?: wheelTemplates.first()
+        val rearTmpl = wheelTemplates.firstOrNull { isRearWheelName(it.nameLow) } ?: frontTmpl
+        for (bone in bones) {
+            val lowBone = bone.name.lowercase()
+            if (!isWheelName(lowBone)) continue
+            val prefix = "${lowBone}_"
+            val alreadyHasSubMesh = allSubMeshes.any { it.name.lowercase().startsWith(prefix) }
+            if (alreadyHasSubMesh) continue
+
+            val tmpl = when {
+                isRearWheelName(lowBone) -> rearTmpl
+                isFrontWheelName(lowBone) -> frontTmpl
+                else -> wheelTemplates.first()
+            }
+            val boneMat = bone.worldMatrixZUp ?: continue
+            val needsXMirror = isRightWheelName(lowBone) &&
+                !isRightWheelName(tmpl.nameLow) &&
+                boneMat[0] >= 0f
+            val effectiveTransform = if (needsXMirror) {
+                val m = boneMat.copyOf()
+                m[0] = -m[0]; m[1] = -m[1]; m[2] = -m[2]
+                m
+            } else {
+                boneMat
+            }
+            runCatching {
+                val matOffset = allMaterials.size
+                val bundle = decodeDrawableParts(
+                    reader = tmpl.reader,
+                    drawableAddress = tmpl.drawablePtr,
+                    partPrefix = bone.name,
+                    fallbackMaterials = fallbackMaterials,
+                    fallbackMaterialIndexOffset = fallbackMaterialIndexOffset,
+                    boneTransformZUp = effectiveTransform,
+                    bones = emptyList(),
+                    stats = stats,
+                    warnings = warnings,
+                    materialIndexOffset = matOffset
+                )
+                if (bundle.materials.isNotEmpty()) {
+                    bundle.materials.forEachIndexed { idx, m ->
+                        allMaterials.add(m.copy(index = matOffset + idx))
+                    }
+                }
+                txdAccumulator(bundle.embeddedTxd)
+                if (bundle.subMeshes.isNotEmpty()) {
+                    val finalMeshes = if (needsXMirror) {
+                        bundle.subMeshes.map { sm -> flipWinding(sm) }
+                    } else {
+                        bundle.subMeshes
+                    }
+                    allSubMeshes.addAll(finalMeshes)
+                    val orphanKey = "${lowBone}_b${bone.boneId}#0"
+                    decodedChildKeys.add(orphanKey)
+                    deferredFailures.remove(orphanKey)
+                    added++
+                }
+            }
+        }
+        return added
+    }
+
     private fun decodeExtraDrawables(
         reader: ResourceDataReader,
         primaryDrawablePtr: Long,
@@ -431,6 +570,7 @@ object YftDecoder {
         allMaterials: MutableList<VehicleMaterial>,
         allSubMeshes: MutableList<DecodedSubMesh>,
         decodedExtraKeys: MutableSet<String>,
+        wheelTemplates: MutableList<WheelTemplateCandidate>,
         txdAccumulator: (DecodedTextureDictionary?) -> Unit,
         stats: DecodeStats,
         warnings: MutableList<String>
@@ -439,6 +579,7 @@ object YftDecoder {
             var drawablesPtr = 0L
             var namesPtr = 0L
             var count = 0
+            var singleDirect = false
             for (baseOff in longArrayOf(0x38L, 0x40L)) {
                 reader.seek(ResourceDataReader.SYSTEM_BASE + baseOff)
                 val d = reader.readPointer()
@@ -454,6 +595,10 @@ object YftDecoder {
                     else -> 0
                 }
                 if (resolvedC == 0 && reader.isValidPointer(d)) {
+                    if (d != primaryDrawablePtr && looksLikeDrawable(reader, d)) {
+                        drawablesPtr = d; namesPtr = n; count = 1; singleDirect = true
+                        break
+                    }
                     val probePtrs = runCatching { reader.readPointerArrayAt(d, 64) }.getOrElse { LongArray(0) }
                     var validSeq = 0
                     for (cand in probePtrs) {
@@ -468,22 +613,49 @@ object YftDecoder {
             }
             if (count !in 1..128 || !reader.isValidPointer(drawablesPtr)) return
 
-            val ptrs = reader.readPointerArrayAt(drawablesPtr, count)
+            val ptrs = if (singleDirect) {
+                longArrayOf(drawablesPtr)
+            } else {
+                reader.readPointerArrayAt(drawablesPtr, count)
+            }
             val namePtrs = if (reader.isValidPointer(namesPtr)) {
                 runCatching { reader.readPointerArrayAt(namesPtr, count) }.getOrElse { LongArray(0) }
             } else LongArray(0)
+            val packedNames = if (reader.isValidPointer(namesPtr) && namePtrs.none { reader.isValidPointer(it) }) {
+                runCatching {
+                    val rawBlock = reader.readBytesAt(namesPtr, count * 48)
+                    val parsed = ArrayList<String>(count)
+                    var cur = 0
+                    while (parsed.size < count && cur < rawBlock.size) {
+                        var end = cur
+                        while (end < rawBlock.size && rawBlock[end] != 0.toByte()) end++
+                        val s = if (end > cur && (cur until end).all { (rawBlock[it].toInt() and 0xFF) in 0x20..0x7E }) {
+                            String(rawBlock, cur, end - cur, Charsets.US_ASCII).trim()
+                        } else ""
+                        if (s.isNotBlank()) parsed.add(s)
+                        cur = end + 1
+                        while (cur < rawBlock.size && rawBlock[cur] == 0.toByte()) cur++
+                    }
+                    parsed
+                }.getOrDefault(emptyList())
+            } else emptyList()
 
             for (i in ptrs.indices) {
                 val dPtr = ptrs[i]
                 if (dPtr == primaryDrawablePtr || !reader.isValidPointer(dPtr)) continue
                 val n = namePtrs.getOrNull(i)?.let { np ->
-                    if (reader.isValidPointer(np)) reader.readStringAt(np) else ""
-                }.orEmpty().ifBlank { "extra_$i" }
+                    if (reader.isValidPointer(np)) readPrintableAsciiAt(reader, np) else ""
+                }.orEmpty()
+                    .ifBlank { packedNames.getOrNull(i).orEmpty() }
+                    .ifBlank { "extra_$i" }
                 val lowName = n.lowercase()
                 if (lowName.endsWith("_dam") || lowName.contains("_dam_")) continue
+                if (!looksLikeDrawable(reader, dPtr)) continue
+                if (isWheelName(lowName)) {
+                    wheelTemplates.add(WheelTemplateCandidate(reader, dPtr, lowName))
+                }
                 val extraKey = "${lowName}_$i"
                 if (!decodedExtraKeys.add(extraKey)) continue
-                if (!looksLikeDrawable(reader, dPtr)) continue
 
                 val boneMatch = if (!lowName.startsWith("extra_")) {
                     resolveChildBoneMatrix(bones, n, 0)
@@ -536,13 +708,10 @@ object YftDecoder {
         for (p in probe) {
             if (!reader.isValidPointer(p) || p >= ResourceDataReader.GRAPHICS_BASE) break
             val ok = runCatching {
-                reader.seek(p + 0x18)
-                val gIdx = reader.readUShort()
                 reader.seek(p + 0xA0)
                 val undam = reader.readPointer()
                 val dam = reader.readPointer()
-                (gIdx < 512 || gIdx == 0xFFFF) &&
-                    (undam == 0L || (reader.isValidPointer(undam) && undam < ResourceDataReader.GRAPHICS_BASE)) &&
+                (undam == 0L || (reader.isValidPointer(undam) && undam < ResourceDataReader.GRAPHICS_BASE)) &&
                     (dam == 0L || (reader.isValidPointer(dam) && dam < ResourceDataReader.GRAPHICS_BASE))
             }.getOrDefault(false)
             if (!ok) break
@@ -582,6 +751,7 @@ object YftDecoder {
         allSubMeshes: MutableList<DecodedSubMesh>,
         decodedChildKeys: MutableSet<String>,
         deferredFailures: MutableMap<String, String>,
+        wheelTemplates: MutableList<WheelTemplateCandidate>,
         txdAccumulator: (DecodedTextureDictionary?) -> Unit,
         stats: DecodeStats,
         warnings: MutableList<String>,
@@ -620,20 +790,17 @@ object YftDecoder {
                 val b116 = reader.readUByte()
                 val b117 = reader.readUByte()
 
-                val probeChildMax = maxOf(b114, b115, b116, b117).coerceIn(0, 255)
-                val validChildren = countValidFragChildrenPrefix(reader, cPtr, probeChildMax)
-
                 val validGroups = countValidFragGroupsPrefix(
                     reader,
                     gPtr,
-                    maxOf(b114, b115, b116, b117, validChildren).coerceIn(0, 255)
+                    maxOf(b114, b115, b116, b117).coerceIn(0, 255)
                 )
                 val gCount = listOf(b116, b114, b117, b115)
                     .filter { it in 1..validGroups }
                     .maxOrNull()
                     ?: validGroups
 
-                // Also inspect FragTypeGroup (+0x66 ChildIndex, +0x67 ChildrenCount) for exact child span
+                // Inspect FragTypeGroup (+0x66 ChildIndex, +0x67 ChildrenCount) BEFORE probing child array
                 var maxGroupChildEnd = 0
                 if (gCount in 1..255 && reader.isValidPointer(gPtr)) {
                     val gProbePtrs = runCatching { reader.readPointerArrayAt(gPtr, gCount) }.getOrElse { LongArray(0) }
@@ -650,6 +817,9 @@ object YftDecoder {
                         }
                     }
                 }
+
+                val probeChildMax = maxOf(b114, b115, b116, b117, maxGroupChildEnd).coerceIn(0, 255)
+                val validChildren = countValidFragChildrenPrefix(reader, cPtr, probeChildMax)
 
                 val cCountFromHeader = listOf(b117, b115, b114, b116)
                     .filter { it in 1..validChildren }
@@ -731,23 +901,47 @@ object YftDecoder {
 
             // Build fallback group-index map by child range (+0x66 ChildIndex, +0x67 ChildrenCount) in FragTypeGroup
             val childIdxToGroupName = HashMap<Int, String>()
+            val childIdxToGroupIdx = HashMap<Int, Int>()
             for (gIdx in groupPtrs.indices) {
                 val gp = groupPtrs[gIdx]
                 val gName = groupNames.getOrNull(gIdx).orEmpty()
-                if (!reader.isValidPointer(gp) || gName.isBlank()) continue
+                if (!reader.isValidPointer(gp)) continue
                 runCatching {
                     reader.seek(gp + 0x66)
                     val firstChild = reader.readUByte()
                     val numChildren = reader.readUByte()
                     if (numChildren in 1..childrenCount && firstChild + numChildren <= childrenCount) {
                         for (k in firstChild until (firstChild + numChildren)) {
-                            childIdxToGroupName.putIfAbsent(k, gName)
+                            childIdxToGroupIdx.putIfAbsent(k, gIdx)
+                            if (gName.isNotBlank()) childIdxToGroupName.putIfAbsent(k, gName)
                         }
                     }
                 }
             }
 
             val childPtrs = reader.readPointerArrayAt(childrenPtr, childrenCount)
+
+            // Auto-detect whether FragTypeChild stores (0x18=GroupIndex, 0x1A=BoneID) or (0x18=BoneID, 0x1A=GroupIndex)
+            val boneIdsSet = bones.mapTo(HashSet()) { it.boneId }
+            var scoreLayoutA = 0
+            var scoreLayoutB = 0
+            for ((cIdx, childPtr) in childPtrs.withIndex()) {
+                if (!reader.isValidPointer(childPtr)) continue
+                runCatching {
+                    reader.seek(childPtr + 0x18)
+                    val u18 = reader.readUShort()
+                    val u1A = reader.readUShort()
+                    if (u18 in 0 until groupsCount) scoreLayoutA++ else if (groupsCount > 0) scoreLayoutA -= 3
+                    if (childIdxToGroupIdx[cIdx] == u18) scoreLayoutA += 4
+                    if (u1A != 0 && u1A in boneIdsSet) scoreLayoutA += 3
+
+                    if (u1A in 0 until groupsCount) scoreLayoutB++ else if (groupsCount > 0) scoreLayoutB -= 3
+                    if (childIdxToGroupIdx[cIdx] == u1A) scoreLayoutB += 4
+                    if (u18 != 0 && u18 in boneIdsSet) scoreLayoutB += 3
+                }
+            }
+            val swappedGroupBone = scoreLayoutB > scoreLayoutA
+
             val specs = ArrayList<FragChildSpec>(childPtrs.size)
             val occurrenceCounter = HashMap<String, Int>()
             var anyWheelTemplatePtr = 0L
@@ -769,8 +963,10 @@ object YftDecoder {
                 }
                 val parsed = runCatching {
                     reader.seek(childPtr + 0x18)
-                    val groupIndex = reader.readUShort()
-                    val childBoneId = reader.readUShort()
+                    val u18 = reader.readUShort()
+                    val u1A = reader.readUShort()
+                    val groupIndex = if (swappedGroupBone) u1A else u18
+                    val childBoneId = if (swappedGroupBone) u18 else u1A
 
                     reader.seek(childPtr + 0xA0)
                     val undamagedPtr = reader.readPointer()
@@ -808,18 +1004,19 @@ object YftDecoder {
                     val semanticKey = "$baseSemantic#$occ"
                     val boneMatrix = boneObj?.worldMatrixZUp ?: resolveChildBoneMatrix(bones, targetName, childBoneId)
 
-                    val isWheelChild = lowTarget.startsWith("wheel_") ||
-                        (boneObj?.name?.lowercase()?.startsWith("wheel_") == true)
+                    val isWheelChild = isWheelName(lowTarget) ||
+                        (boneObj?.name?.let { isWheelName(it) } == true)
                     if (reader.isValidPointer(undamagedPtr) && isWheelChild) {
+                        wheelTemplates.add(WheelTemplateCandidate(reader, undamagedPtr, lowTarget))
                         if (anyWheelTemplatePtr == 0L) {
                             anyWheelTemplatePtr = undamagedPtr
                             anyWheelTemplateName = lowTarget
                         }
-                        if (frontWheelTemplatePtr == 0L && (lowTarget.startsWith("wheel_lf") || lowTarget == "wheel_f")) {
+                        if (frontWheelTemplatePtr == 0L && isFrontWheelName(lowTarget)) {
                             frontWheelTemplatePtr = undamagedPtr
                             frontWheelTemplateName = lowTarget
                         }
-                        if (rearWheelTemplatePtr == 0L && (lowTarget.startsWith("wheel_lr") || lowTarget == "wheel_r")) {
+                        if (rearWheelTemplatePtr == 0L && isRearWheelName(lowTarget)) {
                             rearWheelTemplatePtr = undamagedPtr
                             rearWheelTemplateName = lowTarget
                         }
@@ -854,27 +1051,20 @@ object YftDecoder {
                 if (spec.semanticKey in decodedChildKeys) continue
                 try {
                     val templatePair: Pair<Long, String> = when {
-                        spec.lowTarget.startsWith("wheel_r") || spec.lowTarget == "wheel_r" || spec.lowTarget.startsWith("wheel_lr") || spec.lowTarget.startsWith("wheel_rr") -> {
-                            when {
-                                spec.lowTarget.startsWith("wheel_rr") || spec.lowTarget.startsWith("wheel_lr") ->
-                                    if (rearWheelTemplatePtr != 0L) rearWheelTemplatePtr to rearWheelTemplateName
-                                    else if (frontWheelTemplatePtr != 0L) frontWheelTemplatePtr to frontWheelTemplateName
-                                    else anyWheelTemplatePtr to anyWheelTemplateName
-                                spec.lowTarget == "wheel_r" ->
-                                    if (rearWheelTemplatePtr != 0L) rearWheelTemplatePtr to rearWheelTemplateName
-                                    else anyWheelTemplatePtr to anyWheelTemplateName
-                                else ->
-                                    if (frontWheelTemplatePtr != 0L) frontWheelTemplatePtr to frontWheelTemplateName
-                                    else anyWheelTemplatePtr to anyWheelTemplateName
-                            }
-                        }
+                        isRearWheelName(spec.lowTarget) ->
+                            if (rearWheelTemplatePtr != 0L) rearWheelTemplatePtr to rearWheelTemplateName
+                            else if (frontWheelTemplatePtr != 0L) frontWheelTemplatePtr to frontWheelTemplateName
+                            else anyWheelTemplatePtr to anyWheelTemplateName
+                        isFrontWheelName(spec.lowTarget) ->
+                            if (frontWheelTemplatePtr != 0L) frontWheelTemplatePtr to frontWheelTemplateName
+                            else anyWheelTemplatePtr to anyWheelTemplateName
                         else ->
                             if (frontWheelTemplatePtr != 0L) frontWheelTemplatePtr to frontWheelTemplateName
                             else anyWheelTemplatePtr to anyWheelTemplateName
                     }
 
                     val usingTemplate = !reader.isValidPointer(spec.undamagedPtr) &&
-                        spec.lowTarget.startsWith("wheel_") &&
+                        isWheelName(spec.lowTarget) &&
                         reader.isValidPointer(templatePair.first)
 
                     val effectiveDrawablePtr = when {
@@ -892,12 +1082,10 @@ object YftDecoder {
                     }
 
                     // Mirror left->right car wheel ONLY if the target right-wheel bone is not already 180-deg rotated around Z
-                    val isRightTarget = spec.lowTarget.startsWith("wheel_rf") ||
-                        spec.lowTarget.startsWith("wheel_rr") ||
-                        spec.lowTarget.startsWith("wheel_rm")
+                    val isRightTarget = isRightWheelName(spec.lowTarget)
                     val needsXMirror = usingTemplate &&
                         isRightTarget &&
-                        !templatePair.second.startsWith("wheel_r") &&
+                        !isRightWheelName(templatePair.second) &&
                         (spec.boneMatrix == null || spec.boneMatrix[0] >= 0f)
                     val effectiveTransform = if (needsXMirror && spec.boneMatrix != null) {
                         val m = spec.boneMatrix.copyOf()
@@ -938,6 +1126,9 @@ object YftDecoder {
                         deferredFailures.remove(spec.semanticKey)
                         loadedParts++
                     } else {
+                        if (spec.semanticKey !in deferredFailures) {
+                            stats.discoveredParts++
+                        }
                         deferredFailures.putIfAbsent(
                             spec.semanticKey,
                             "${spec.targetName}: FragDrawable had no valid LOD geometry"
@@ -1133,6 +1324,23 @@ object YftDecoder {
                     bestHashes = arr
                 }
             }
+            if (bestScore <= 0) {
+                val scanStart = paramsPtr + paramCount * 16L
+                var off = 0L
+                while (off <= 1024L) {
+                    val candidateBase = scanStart + off
+                    if (!reader.isValidPointer(candidateBase)) break
+                    val arr = runCatching { reader.readUIntArrayAt(candidateBase, paramCount) }.getOrNull()
+                    if (arr != null && arr.size == paramCount) {
+                        val score = arr.count { it in ALL_KNOWN_PARAM_HASHES }
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestHashes = arr
+                        }
+                    }
+                    off += 4L
+                }
+            }
 
             for (p in 0 until paramCount) {
                 val (dataType, valPtr) = rawParams[p]
@@ -1294,7 +1502,7 @@ object YftDecoder {
                 4 -> floatArrayOf(0.50f, 0.51f, 0.50f, 1.0f)
                 else -> floatArrayOf(0.86f, 0.88f, 0.90f, 1.0f)
             }
-            VehicleMaterialType.STANDARD -> floatArrayOf(0.45f, 0.47f, 0.51f, 1.0f)
+            VehicleMaterialType.STANDARD -> floatArrayOf(0.22f, 0.24f, 0.27f, 1.0f)
         }
 
         val shaderLabel = resolveKnownShaderLabel(candidateHashes)
@@ -1381,10 +1589,11 @@ object YftDecoder {
             t.contains("interior") || t.contains("dash") || t.contains("seat") ||
                 t.contains("leather") || t.contains("stitch") || t.contains("carpet") ->
                 VehicleMaterialType.INTERIOR to 0
-            t.contains("carbon") || t.contains("shut") || t.contains("grill") ||
-                t.contains("trim") || t.contains("chassis") || t.contains("underbody") || t.contains("plastic") ->
+            t.contains("carbon") || t.contains("shut") || t.contains("grill") || t.contains("grille") ||
+                t.contains("trim") || t.contains("chassis") || t.contains("underbody") || t.contains("plastic") ||
+                t.contains("mesh_black") ->
                 VehicleMaterialType.DARK_TRIM to 0
-            t.contains("paint") || t.contains("body") || t.contains("livery") || t.contains("sign") || t.contains("detail2") ->
+            t.contains("paint") || t.contains("body") || t.contains("livery") || t.contains("sign") ->
                 VehicleMaterialType.CAR_PAINT to 1
             else -> VehicleMaterialType.STANDARD to 0
         }
@@ -2043,10 +2252,11 @@ object YftDecoder {
     }
 
     private val HASH_DIFFUSE_PARAMS = hashesFor(
-        "DiffuseSampler", "TextureSampler", "DiffuseSampler2", "DiffuseSampler3",
+        "DiffuseSampler", "DiffuseSampler1", "TextureSampler", "DiffuseSampler2", "DiffuseSampler3",
         "DiffuseExtraSampler", "DiffuseExtraSampler2", "LiverySampler", "OverlaySampler",
-        "BaseMap", "DiffuseMap", "TextureSampler2", "DiffuseTex", "decalSampler",
-        "plateBgSampler", "EmissiveSampler", "emissiveSampler"
+        "BaseMap", "DiffuseMap", "TextureSampler2", "DiffuseTex", "decalSampler", "decalSampler2",
+        "plateBgSampler", "EmissiveSampler", "emissiveSampler", "albedoSampler", "AlbedoMap", "ColorMap",
+        "tireSampler"
     )
     private val HASH_DETAIL_PARAMS = hashesFor("DetailSampler", "detailSampler", "DetailSampler2")
     private val HASH_BUMP_PARAMS = hashesFor("BumpSampler", "NormalSampler", "BumpSampler2", "plateBgBumpSampler", "NormalMap")
@@ -2088,13 +2298,13 @@ object YftDecoder {
             }
         }
 
-        // Vehicle paint shaders (1=primary, 2=secondary, 3/6/7=interior/trim, 4=wheel)
+        // Vehicle paint shaders (1/3=primary, 2=secondary, 4=wheel, 6/7=interior/trim)
         for (i in 1..10) {
             val layer = when (i) {
-                1 -> 1
+                1, 3 -> 1
                 2 -> 2
                 4 -> 4
-                3, 6, 7 -> 3
+                6, 7 -> 3
                 else -> if (i % 2 == 0) 2 else 1
             }
             reg("vehicle_paint$i", VehicleMaterialType.CAR_PAINT, layer)
@@ -2112,6 +2322,10 @@ object YftDecoder {
         reg("vehicle_paint_badge", VehicleMaterialType.CAR_PAINT, 1)
         reg("vehicle_paint_emissive", VehicleMaterialType.CAR_PAINT, 1)
         reg("vehicle_paint1_carbon", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_paint2_carbon", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_paint3_carbon", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_paint1_carbon_enveff", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_paint2_carbon_enveff", VehicleMaterialType.DARK_TRIM)
 
         // Glass & windows
         reg("vehicle_vehglass", VehicleMaterialType.GLASS)
@@ -2143,6 +2357,8 @@ object YftDecoder {
 
         // Tires & tracks
         reg("vehicle_tire", VehicleMaterialType.TIRE_RUBBER)
+        reg("vehicle_tire2", VehicleMaterialType.TIRE_RUBBER)
+        reg("vehicle_tire_s", VehicleMaterialType.TIRE_RUBBER)
         reg("vehicle_tire_enveff", VehicleMaterialType.TIRE_RUBBER)
         reg("vehicle_tire_livery", VehicleMaterialType.TIRE_RUBBER)
         reg("vehicle_tire_emissive", VehicleMaterialType.TIRE_RUBBER)
@@ -2156,6 +2372,8 @@ object YftDecoder {
         reg("vehicle_lightsemissive", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_lightsemissive_on", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_lightsemissive_livery", VehicleMaterialType.EMISSIVE_LIGHT)
+        reg("vehicle_lightsemissive_enveff", VehicleMaterialType.EMISSIVE_LIGHT)
+        reg("vehicle_lightsemissive_alpha", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_lights", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_lights_on", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_lights_emissive", VehicleMaterialType.EMISSIVE_LIGHT)
@@ -2167,6 +2385,7 @@ object YftDecoder {
         reg("vehicle_emissive_alpha", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_emissive_enveff", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_emissive_livery", VehicleMaterialType.EMISSIVE_LIGHT)
+        reg("vehicle_emissive_normal", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_mesh_emissive", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("vehicle_blurredrotor_emissive", VehicleMaterialType.EMISSIVE_LIGHT)
         reg("emissive", VehicleMaterialType.EMISSIVE_LIGHT)
@@ -2175,6 +2394,9 @@ object YftDecoder {
         // Interior & cloth
         reg("vehicle_interior", VehicleMaterialType.INTERIOR)
         reg("vehicle_interior2", VehicleMaterialType.INTERIOR)
+        reg("vehicle_interior_s", VehicleMaterialType.INTERIOR)
+        reg("vehicle_interior2_s", VehicleMaterialType.INTERIOR)
+        reg("vehicle_interior_normal", VehicleMaterialType.INTERIOR)
         reg("vehicle_interior_enveff", VehicleMaterialType.INTERIOR)
         reg("vehicle_interior2_enveff", VehicleMaterialType.INTERIOR)
         reg("vehicle_interior_livery", VehicleMaterialType.INTERIOR)
@@ -2182,26 +2404,44 @@ object YftDecoder {
         reg("vehicle_cloth", VehicleMaterialType.INTERIOR)
         reg("vehicle_cloth2", VehicleMaterialType.INTERIOR)
         reg("vehicle_leather", VehicleMaterialType.INTERIOR)
+        reg("vehicle_leather_enveff", VehicleMaterialType.INTERIOR)
         reg("vehicle_carpet", VehicleMaterialType.INTERIOR)
 
         // Dark shut lines, vents, grilles, carbon, plastic
         reg("vehicle_shuts", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_shuts2", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_shuts_s", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_shuts_enveff", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_plastic", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_plastic2", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_plastic_s", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_plastic_enveff", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_carbon", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_carbon2", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_carbon_s", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_carbon_alpha", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_carbon_normal", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_carbon_spec", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_carbon_enveff", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_generic_carbon", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_mesh_carbon", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_trim", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_trim_enveff", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_grille", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_grill", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_black", VehicleMaterialType.DARK_TRIM)
+        reg("vehicle_matte", VehicleMaterialType.DARK_TRIM)
         reg("vehicle_dark", VehicleMaterialType.DARK_TRIM)
 
         // Mechanical mesh, badges, decals, plates
         reg("vehicle_mesh", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh2", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh3", VehicleMaterialType.STANDARD)
+        reg("vehicle_mesh_s", VehicleMaterialType.STANDARD)
+        reg("vehicle_mesh_normal", VehicleMaterialType.STANDARD)
+        reg("vehicle_mesh_spec", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh_enveff", VehicleMaterialType.STANDARD)
+        reg("vehicle_mesh_enveff2", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh2_enveff", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh3_enveff", VehicleMaterialType.STANDARD)
         reg("vehicle_mesh_livery", VehicleMaterialType.STANDARD)

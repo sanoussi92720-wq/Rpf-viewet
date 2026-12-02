@@ -58,7 +58,7 @@ object CarVariationsParser {
         DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             isValidating = false
-        }.newDocumentBuilder().parse(InputSource(openXmlStream(xmlBytes)))
+        }.newDocumentBuilder().parse(InputSource(openXmlStream(Rbf0Parser.toXmlBytesIfRbf0(xmlBytes))))
 
     private fun childElements(parent: Element): List<Element> {
         val out = mutableListOf<Element>()
@@ -129,15 +129,24 @@ object CarVariationsParser {
                     val indicesElem = childElements(firstColorItem)
                         .firstOrNull { it.tagName.equals("indices", ignoreCase = true) }
                         ?: continue
-                    val nums = Regex("-?\\d+").findAll(indicesElem.textContent ?: "")
-                        .mapNotNull { it.value.toIntOrNull() }
-                        .toList()
+                    val itemValues = childElements(indicesElem)
+                        .mapNotNull { child ->
+                            (child.getAttribute("value").takeIf { it.isNotBlank() } ?: child.textContent)
+                                ?.trim()?.toIntOrNull()
+                        }
+                    val nums = if (itemValues.isNotEmpty()) {
+                        itemValues
+                    } else {
+                        Regex("-?\\d+").findAll(indicesElem.textContent ?: "")
+                            .mapNotNull { it.value.toIntOrNull() }
+                            .toList()
+                    }
                     if (nums.isEmpty()) continue
 
-                    val pIdx = nums.getOrElse(0) { 0 }
-                    val sIdx = nums.getOrElse(1) { pIdx }
-                    val wIdx = nums.getOrElse(3) { 156 }
-                    val iIdx = nums.getOrNull(4)
+                    val pIdx = nums.getOrNull(0)?.takeIf { it >= 0 } ?: 0
+                    val sIdx = nums.getOrNull(1)?.takeIf { it >= 0 } ?: pIdx
+                    val wIdx = nums.getOrNull(3)?.takeIf { it >= 0 } ?: 156
+                    val iIdx = nums.getOrNull(4)?.takeIf { it >= 0 }
                     val primary = resolveColorRgb(pIdx, customColors)
                     val secondary = resolveColorRgb(sIdx, customColors)
                     val wheel = resolveColorRgb(wIdx, customColors)

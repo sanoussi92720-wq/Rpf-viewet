@@ -122,11 +122,11 @@ internal object ShowroomShaders {
 
         vec3 studioEnv(vec3 R) {
             float up = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-            vec3 base = mix(uSkyBottom * 0.45, uSkyTop * 1.25, up);
-            float strip1 = smoothstep(0.84, 0.96, R.y) * smoothstep(0.36, 0.0, abs(R.x));
-            float strip2 = smoothstep(0.72, 0.90, R.y) * smoothstep(0.20, 0.0, abs(abs(R.x) - 0.55));
-            float horizonGlow = pow(1.0 - abs(R.y), 4.0) * 0.10;
-            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 1.05 + strip2 * 0.72) + vec3(horizonGlow);
+            vec3 base = mix(uSkyBottom * 0.35, uSkyTop * 0.95, up);
+            float strip1 = smoothstep(0.86, 0.97, R.y) * smoothstep(0.32, 0.0, abs(R.x));
+            float strip2 = smoothstep(0.76, 0.92, R.y) * smoothstep(0.18, 0.0, abs(abs(R.x) - 0.55));
+            float horizonGlow = pow(1.0 - abs(R.y), 5.0) * 0.05;
+            return base + vec3(1.0, 0.97, 0.92) * (strip1 * 0.85 + strip2 * 0.55) + vec3(horizonGlow);
         }
 
         vec3 acesFilm(vec3 x) {
@@ -216,9 +216,10 @@ internal object ShowroomShaders {
                 metallic = 0.02;
                 specStrength *= 0.55;
             } else if (uMaterialType == 7) { // Dark trim / carbon / shuts / plastic
-                roughness = 0.52;
-                metallic = 0.06;
-                clearcoat = 0.15;
+                roughness = 0.62;
+                metallic = 0.04;
+                clearcoat = 0.05;
+                specStrength *= 0.55;
             }
 
             if (uHasSpecMap == 1) {
@@ -253,7 +254,8 @@ internal object ShowroomShaders {
             vec3 specColor = mix(vec3(1.0), albedo, metallic);
             vec3 specular = specColor * (spec1 * shadow + spec2);
             float reflWeight = max(metallic * schlickF, clearcoat * clearcoatF);
-            vec3 reflection = env * mix(0.012, 0.85, reflWeight) * mix(0.45, 1.0, clamp(specStrength, 0.0, 1.0));
+            float maxRefl = mix(0.45, 0.85, metallic);
+            vec3 reflection = env * mix(0.006, maxRefl, reflWeight) * mix(0.40, 1.0, clamp(specStrength, 0.0, 1.0));
 
             vec3 color = diffuse * (1.0 - metallic * 0.85) + specular + reflection;
             if (uMaterialType == 4) { // Emissive lights & dials
