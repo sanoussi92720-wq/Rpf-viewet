@@ -32,12 +32,25 @@ data class VehicleMetaEntry(
 }
 
 object VehiclesMetaParser {
+    private fun openXmlStream(xmlBytes: ByteArray): ByteArrayInputStream {
+        // Strip UTF-8 BOM if present; XmlPullParser(..., null) handles UTF-8 / UTF-16 BOMs and <?xml encoding=...?>
+        return if (xmlBytes.size >= 3 &&
+            xmlBytes[0] == 0xEF.toByte() &&
+            xmlBytes[1] == 0xBB.toByte() &&
+            xmlBytes[2] == 0xBF.toByte()
+        ) {
+            ByteArrayInputStream(xmlBytes, 3, xmlBytes.size - 3)
+        } else {
+            ByteArrayInputStream(xmlBytes)
+        }
+    }
+
     fun parse(xmlBytes: ByteArray): List<VehicleMetaEntry> {
         if (xmlBytes.isEmpty()) return emptyList()
         return try {
             val factory = XmlPullParserFactory.newInstance()
             val parser = factory.newPullParser()
-            parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+            parser.setInput(openXmlStream(xmlBytes), null)
 
             val result = mutableListOf<VehicleMetaEntry>()
             var inInitDatas = false
@@ -68,13 +81,13 @@ object VehiclesMetaParser {
                             vehicleClass = ""
                             handlingId = ""
                         } else if (inItem && parser.depth == itemDepth + 1) {
-                            when (tag) {
-                                "modelName" -> modelName = parser.nextText().trim()
-                                "txdName" -> txdName = parser.nextText().trim()
-                                "gameName" -> gameName = parser.nextText().trim()
-                                "vehicleMakeName" -> makeName = parser.nextText().trim()
-                                "vehicleClass" -> vehicleClass = parser.nextText().trim()
-                                "handlingId" -> handlingId = parser.nextText().trim()
+                            when (tag.lowercase()) {
+                                "modelname" -> modelName = parser.nextText().trim()
+                                "txdname" -> txdName = parser.nextText().trim()
+                                "gamename" -> gameName = parser.nextText().trim()
+                                "vehiclemakename" -> makeName = parser.nextText().trim()
+                                "vehicleclass" -> vehicleClass = parser.nextText().trim()
+                                "handlingid" -> handlingId = parser.nextText().trim()
                             }
                         }
                     }
@@ -112,7 +125,7 @@ object VehiclesMetaParser {
         return try {
             val factory = XmlPullParserFactory.newInstance()
             val parser = factory.newPullParser()
-            parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+            parser.setInput(openXmlStream(xmlBytes), null)
 
             val map = HashMap<String, String>()
             var inRel = false
@@ -134,7 +147,7 @@ object VehiclesMetaParser {
                             parent = ""
                             child = ""
                         } else if (inItem && parser.depth == itemDepth + 1) {
-                            when (tag) {
+                            when (tag.lowercase()) {
                                 "parent" -> parent = parser.nextText().trim().lowercase()
                                 "child" -> child = parser.nextText().trim().lowercase()
                             }

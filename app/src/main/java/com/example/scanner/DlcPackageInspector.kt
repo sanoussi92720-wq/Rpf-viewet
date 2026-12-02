@@ -157,17 +157,47 @@ object DlcPackageInspector {
             .filterIsInstance<RpfEntry.BinaryFile>()
             .sortedByDescending { it.name.equals("vehicles.rpf", ignoreCase = true) }
 
-        val candidates = mutableListOf<ScannedVehicleCandidate>()
+        val candidatesByModel = LinkedHashMap<String, ScannedVehicleCandidate>()
         var foundAnyVehicleRpf = false
 
+        fun mergeCandidates(found: List<ScannedVehicleCandidate>) {
+            for (c in found) {
+                val key = c.modelName.lowercase()
+                val prev = candidatesByModel[key]
+                if (prev == null) {
+                    candidatesByModel[key] = c
+                } else {
+                    val yftPath = prev.yftEntryPath ?: c.yftEntryPath
+                    val hiPath = prev.yftHiEntryPath ?: c.yftHiEntryPath
+                    val ytdPath = prev.ytdEntryPath ?: c.ytdEntryPath
+                    val preferredNested = if (prev.yftHiEntryPath != null || prev.yftEntryPath != null) {
+                        prev.nestedRpfPath ?: c.nestedRpfPath
+                    } else {
+                        c.nestedRpfPath ?: prev.nestedRpfPath
+                    }
+                    val status = when {
+                        yftPath == null && hiPath == null -> VehicleStatus.MISSING_YFT
+                        ytdPath == null -> VehicleStatus.MISSING_YTD
+                        else -> VehicleStatus.READY
+                    }
+                    candidatesByModel[key] = prev.copy(
+                        nestedRpfPath = preferredNested,
+                        yftEntryPath = yftPath,
+                        yftHiEntryPath = hiPath,
+                        ytdEntryPath = ytdPath,
+                        status = status,
+                        errorMessage = if (status == VehicleStatus.READY) null else (prev.errorMessage ?: c.errorMessage)
+                    )
+                }
+            }
+        }
+
         for (rpfEntry in nestedRpfs) {
-            // Skip tuning/mods RPF if we already found vehicles, unless it contains base .yft vehicles
             val isVehiclesArchive = rpfEntry.name.contains("vehicle", ignoreCase = true)
             if (isVehiclesArchive) foundAnyVehicleRpf = true
 
             runCatching {
                 rootRpf.openNestedRpf(rpfEntry, tempCacheDir).use { inner ->
-                    // Check if vehicles.meta exists inside nested RPF too
                     for (meta in inner.findByName("vehicles.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
                         runCatching {
                             for (m in VehiclesMetaParser.parse(inner.extractBinary(meta))) {
@@ -176,31 +206,61 @@ object DlcPackageInspector {
                         }
                     }
 
-                    val foundInInner = collectVehiclesFromArchive(
-                        archive = inner,
-                        metaMap = metaEntries,
-                        dlcFileName = dlcFileName,
-                        dlcFolderPath = dlcFolderPath,
-                        dlcUriString = dlcUriString,
-                        nestedRpfPath = rpfEntry.path
+                    mergeCandidates(
+                        collectVehiclesFromArchive(
+                            archive = inner,
+                            metaMap = metaEntries,
+                            dlcFileName = dlcFileName,
+                            dlcFolderPath = dlcFolderPath,
+                            dlcUriString = dlcUriString,
+                            nestedRpfPath = rpfEntry.path
+                        )
                     )
-                    candidates.addAll(foundInInner)
+
+                    // Inspect 2nd-level nested RPFs (e.g. dlc.rpf -> x64.rpf -> vehicles.rpf)
+                    val deepRpfs = inner.findByExtension(".rpf").filterIsInstance<RpfEntry.BinaryFile>()
+                    for (deepEntry in deepRpfs) {
+                        if (deepEntry.name.contains("vehicle", ignoreCase = true)) foundAnyVehicleRpf = true
+                        runCatching {
+                            inner.openNestedRpf(deepEntry, tempCacheDir).use { deep ->
+                                for (meta in deep.findByName("vehicles.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
+                                    runCatching {
+                                        for (m in VehiclesMetaParser.parse(deep.extractBinary(meta))) {
+                                            metaEntries.putIfAbsent(m.modelName, m)
+                                        }
+                                    }
+                                }
+                                mergeCandidates(
+                                    collectVehiclesFromArchive(
+                                        archive = deep,
+                                        metaMap = metaEntries,
+                                        dlcFileName = dlcFileName,
+                                        dlcFolderPath = dlcFolderPath,
+                                        dlcUriString = dlcUriString,
+                                        nestedRpfPath = "${rpfEntry.path}::${deepEntry.path}"
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         // 3. Also check root dlc.rpf directly in case vehicle .yft/.ytd live without nested vehicles.rpf
-        if (candidates.isEmpty()) {
-            val rootFound = collectVehiclesFromArchive(
-                archive = rootRpf,
-                metaMap = metaEntries,
-                dlcFileName = dlcFileName,
-                dlcFolderPath = dlcFolderPath,
-                dlcUriString = dlcUriString,
-                nestedRpfPath = null
+        if (candidatesByModel.isEmpty()) {
+            mergeCandidates(
+                collectVehiclesFromArchive(
+                    archive = rootRpf,
+                    metaMap = metaEntries,
+                    dlcFileName = dlcFileName,
+                    dlcFolderPath = dlcFolderPath,
+                    dlcUriString = dlcUriString,
+                    nestedRpfPath = null
+                )
             )
-            candidates.addAll(rootFound)
         }
+        val candidates = candidatesByModel.values.toMutableList()
 
         // 4. If vehicles.meta declared vehicles whose YFTs weren't found
         val discoveredModels = candidates.map { it.modelName.lowercase() }.toSet()

@@ -25,7 +25,14 @@ data class VehicleMaterial(
     val shaderDiffuseTint: FloatArray? = null,
     val isAlphaBlend: Boolean = false,
     val isCutoutAlpha: Boolean = false,
-    val candidateDiffuseTextures: List<String> = emptyList()
+    val candidateDiffuseTextures: List<String> = emptyList(),
+    val detailTextureName: String? = null,
+    val detailTileUv: FloatArray = floatArrayOf(1f, 1f),
+    val specularFactor: Float = 1.0f,
+    val specularFalloff: Float = 1.0f,
+    val emissiveMultiplier: Float = 0.0f,
+    val bumpiness: Float = 0.65f,
+    val isLivery: Boolean = false
 )
 
 data class DecodedSubMesh(
@@ -33,7 +40,7 @@ data class DecodedSubMesh(
     val materialIndex: Int,
     val vertexCount: Int,
     val triangleCount: Int,
-    /** Interleaved float array: [px, py, pz, nx, ny, nz, u, v] (8 floats per vertex), converted to Y-up. */
+    /** Interleaved float array: [px, py, pz, nx, ny, nz, u, v, r, g, b, a] (12 floats per vertex), converted to Y-up. */
     val interleavedVertices: FloatArray,
     /** Triangle indices (32-bit unsigned ints stored as IntArray). */
     val indices: IntArray
@@ -78,7 +85,8 @@ data class DecodedVehicleModel(
     val totalTriangles: Int,
     val warnings: List<String> = emptyList(),
     val fragmentChildCount: Int = 0,
-    val diagnostics: ModelDiagnostics = ModelDiagnostics()
+    val diagnostics: ModelDiagnostics = ModelDiagnostics(),
+    val originalColors: com.example.scanner.VehiclePaintColors? = null
 )
 
 sealed class YftException(message: String, cause: Throwable? = null) : Exception(message, cause) {

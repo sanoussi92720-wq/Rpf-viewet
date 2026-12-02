@@ -84,7 +84,12 @@ object BcnDecoder {
         return bb.array()
     }
 
-    fun calculateMipSizeBytes(width: Int, height: Int, format: RageTextureFormat): Int {
+    fun calculateMipSizeBytes(
+        width: Int,
+        height: Int,
+        format: RageTextureFormat,
+        rowStride: Int = 0
+    ): Int {
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         val bx = (w + 3) / 4
@@ -107,13 +112,13 @@ object BcnDecoder {
             RageTextureFormat.DXGI_B8G8R8A8_SRGB, RageTextureFormat.DXGI_B8G8R8X8_SRGB,
             RageTextureFormat.A8B8G8R8, RageTextureFormat.X8B8G8R8,
             RageTextureFormat.R8G8B8A8_TYPELESS, RageTextureFormat.R8G8B8A8,
-            RageTextureFormat.R8G8B8A8_SRGB, RageTextureFormat.R8G8B8A8_SNORM -> w * h * 4
+            RageTextureFormat.R8G8B8A8_SRGB, RageTextureFormat.R8G8B8A8_SNORM -> maxOf(rowStride, w * 4) * h
 
             RageTextureFormat.R5G6B5, RageTextureFormat.DXGI_B5G6R5_UNORM,
             RageTextureFormat.X1R5G5B5, RageTextureFormat.A1R5G5B5, RageTextureFormat.DXGI_B5G5R5A1_UNORM,
-            RageTextureFormat.A4R4G4B4, RageTextureFormat.A8L8, RageTextureFormat.V8U8 -> w * h * 2
-            RageTextureFormat.R8G8B8 -> w * h * 3
-            RageTextureFormat.A8, RageTextureFormat.R8, RageTextureFormat.L8 -> w * h
+            RageTextureFormat.A4R4G4B4, RageTextureFormat.A8L8, RageTextureFormat.V8U8 -> maxOf(rowStride, w * 2) * h
+            RageTextureFormat.R8G8B8 -> maxOf(rowStride, w * 3) * h
+            RageTextureFormat.A8, RageTextureFormat.R8, RageTextureFormat.L8 -> maxOf(rowStride, w) * h
             RageTextureFormat.UNKNOWN -> 0
         }
     }
@@ -123,7 +128,8 @@ object BcnDecoder {
         offset: Int,
         width: Int,
         height: Int,
-        format: RageTextureFormat
+        format: RageTextureFormat,
+        rowStride: Int = 0
     ): ByteArray {
         val out = ByteArray(width * height * 4)
         when (format) {
@@ -147,130 +153,171 @@ object BcnDecoder {
             RageTextureFormat.DXGI_B8G8R8A8_TYPELESS, RageTextureFormat.DXGI_B8G8R8A8_UNORM,
             RageTextureFormat.DXGI_B8G8R8X8_TYPELESS, RageTextureFormat.DXGI_B8G8R8X8_UNORM,
             RageTextureFormat.DXGI_B8G8R8A8_SRGB, RageTextureFormat.DXGI_B8G8R8X8_SRGB -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 4)
+                val stride = if (rowStride >= width * 4) rowStride else width * 4
                 val opaque = format == RageTextureFormat.X8R8G8B8 ||
                     format == RageTextureFormat.DXGI_B8G8R8X8_TYPELESS ||
                     format == RageTextureFormat.DXGI_B8G8R8X8_UNORM ||
                     format == RageTextureFormat.DXGI_B8G8R8X8_SRGB
-                for (i in 0 until count) {
-                    val s = offset + i * 4
-                    val d = i * 4
-                    out[d] = data[s + 2]
-                    out[d + 1] = data[s + 1]
-                    out[d + 2] = data[s]
-                    out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 4
+                        if (s + 4 > data.size) break
+                        val d = (y * width + x) * 4
+                        out[d] = data[s + 2]
+                        out[d + 1] = data[s + 1]
+                        out[d + 2] = data[s]
+                        out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                    }
                 }
             }
 
             RageTextureFormat.R8G8B8 -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 3)
-                for (i in 0 until count) {
-                    val s = offset + i * 3
-                    val d = i * 4
-                    out[d] = data[s + 2]
-                    out[d + 1] = data[s + 1]
-                    out[d + 2] = data[s]
-                    out[d + 3] = 0xFF.toByte()
+                val stride = if (rowStride >= width * 3) rowStride else width * 3
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 3
+                        if (s + 3 > data.size) break
+                        val d = (y * width + x) * 4
+                        out[d] = data[s + 2]
+                        out[d + 1] = data[s + 1]
+                        out[d + 2] = data[s]
+                        out[d + 3] = 0xFF.toByte()
+                    }
                 }
             }
 
             RageTextureFormat.A8B8G8R8, RageTextureFormat.X8B8G8R8,
             RageTextureFormat.R8G8B8A8_TYPELESS, RageTextureFormat.R8G8B8A8, RageTextureFormat.R8G8B8A8_SRGB -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 4)
+                val stride = if (rowStride >= width * 4) rowStride else width * 4
                 val opaque = format == RageTextureFormat.X8B8G8R8
-                for (i in 0 until count) {
-                    val s = offset + i * 4
-                    val d = i * 4
-                    out[d] = data[s]
-                    out[d + 1] = data[s + 1]
-                    out[d + 2] = data[s + 2]
-                    out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 4
+                        if (s + 4 > data.size) break
+                        val d = (y * width + x) * 4
+                        out[d] = data[s]
+                        out[d + 1] = data[s + 1]
+                        out[d + 2] = data[s + 2]
+                        out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                    }
                 }
             }
 
             RageTextureFormat.R8G8B8A8_SNORM -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 4)
-                for (i in 0 until count) {
-                    val s = offset + i * 4
-                    val d = i * 4
-                    out[d] = (data[s].toInt() + 128).coerceIn(0, 255).toByte()
-                    out[d + 1] = (data[s + 1].toInt() + 128).coerceIn(0, 255).toByte()
-                    out[d + 2] = (data[s + 2].toInt() + 128).coerceIn(0, 255).toByte()
-                    out[d + 3] = (data[s + 3].toInt() + 128).coerceIn(0, 255).toByte()
+                val stride = if (rowStride >= width * 4) rowStride else width * 4
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 4
+                        if (s + 4 > data.size) break
+                        val d = (y * width + x) * 4
+                        out[d] = (data[s].toInt() + 128).coerceIn(0, 255).toByte()
+                        out[d + 1] = (data[s + 1].toInt() + 128).coerceIn(0, 255).toByte()
+                        out[d + 2] = (data[s + 2].toInt() + 128).coerceIn(0, 255).toByte()
+                        out[d + 3] = (data[s + 3].toInt() + 128).coerceIn(0, 255).toByte()
+                    }
                 }
             }
 
             RageTextureFormat.A8L8 -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 2)
-                for (i in 0 until count) {
-                    val s = offset + i * 2
-                    val l = data[s]
-                    val a = data[s + 1]
-                    val d = i * 4
-                    out[d] = l; out[d + 1] = l; out[d + 2] = l; out[d + 3] = a
+                val stride = if (rowStride >= width * 2) rowStride else width * 2
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 2
+                        if (s + 2 > data.size) break
+                        val l = data[s]
+                        val a = data[s + 1]
+                        val d = (y * width + x) * 4
+                        out[d] = l; out[d + 1] = l; out[d + 2] = l; out[d + 3] = a
+                    }
                 }
             }
 
             RageTextureFormat.V8U8 -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 2)
-                for (i in 0 until count) {
-                    val s = offset + i * 2
-                    val u = (data[s].toInt() + 128).coerceIn(0, 255).toByte()
-                    val v = (data[s + 1].toInt() + 128).coerceIn(0, 255).toByte()
-                    val d = i * 4
-                    out[d] = u; out[d + 1] = v; out[d + 2] = 0xFF.toByte(); out[d + 3] = 0xFF.toByte()
+                val stride = if (rowStride >= width * 2) rowStride else width * 2
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 2
+                        if (s + 2 > data.size) break
+                        val u = (data[s].toInt() + 128).coerceIn(0, 255).toByte()
+                        val v = (data[s + 1].toInt() + 128).coerceIn(0, 255).toByte()
+                        val d = (y * width + x) * 4
+                        out[d] = u; out[d + 1] = v; out[d + 2] = 0xFF.toByte(); out[d + 3] = 0xFF.toByte()
+                    }
                 }
             }
 
             RageTextureFormat.R5G6B5, RageTextureFormat.DXGI_B5G6R5_UNORM -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 2)
-                for (i in 0 until count) {
-                    val s = offset + i * 2
-                    val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
-                    val d = i * 4
-                    out[d] = (((v ushr 11) and 0x1F) * 255 / 31).toByte()
-                    out[d + 1] = (((v ushr 5) and 0x3F) * 255 / 63).toByte()
-                    out[d + 2] = ((v and 0x1F) * 255 / 31).toByte()
-                    out[d + 3] = 0xFF.toByte()
+                val stride = if (rowStride >= width * 2) rowStride else width * 2
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 2
+                        if (s + 2 > data.size) break
+                        val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
+                        val d = (y * width + x) * 4
+                        out[d] = (((v ushr 11) and 0x1F) * 255 / 31).toByte()
+                        out[d + 1] = (((v ushr 5) and 0x3F) * 255 / 63).toByte()
+                        out[d + 2] = ((v and 0x1F) * 255 / 31).toByte()
+                        out[d + 3] = 0xFF.toByte()
+                    }
                 }
             }
 
             RageTextureFormat.X1R5G5B5, RageTextureFormat.A1R5G5B5, RageTextureFormat.DXGI_B5G5R5A1_UNORM -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 2)
+                val stride = if (rowStride >= width * 2) rowStride else width * 2
                 val opaque = format == RageTextureFormat.X1R5G5B5
-                for (i in 0 until count) {
-                    val s = offset + i * 2
-                    val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
-                    val d = i * 4
-                    out[d] = (((v ushr 10) and 0x1F) * 255 / 31).toByte()
-                    out[d + 1] = (((v ushr 5) and 0x1F) * 255 / 31).toByte()
-                    out[d + 2] = ((v and 0x1F) * 255 / 31).toByte()
-                    out[d + 3] = if (opaque || (v and 0x8000) != 0) 0xFF.toByte() else 0
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 2
+                        if (s + 2 > data.size) break
+                        val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
+                        val d = (y * width + x) * 4
+                        out[d] = (((v ushr 10) and 0x1F) * 255 / 31).toByte()
+                        out[d + 1] = (((v ushr 5) and 0x1F) * 255 / 31).toByte()
+                        out[d + 2] = ((v and 0x1F) * 255 / 31).toByte()
+                        out[d + 3] = if (opaque || (v and 0x8000) != 0) 0xFF.toByte() else 0
+                    }
                 }
             }
 
             RageTextureFormat.A4R4G4B4 -> {
-                val count = (width * height).coerceAtMost((data.size - offset) / 2)
-                for (i in 0 until count) {
-                    val s = offset + i * 2
-                    val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
-                    val d = i * 4
-                    out[d] = (((v ushr 8) and 0xF) * 17).toByte()
-                    out[d + 1] = (((v ushr 4) and 0xF) * 17).toByte()
-                    out[d + 2] = ((v and 0xF) * 17).toByte()
-                    out[d + 3] = (((v ushr 12) and 0xF) * 17).toByte()
+                val stride = if (rowStride >= width * 2) rowStride else width * 2
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x * 2
+                        if (s + 2 > data.size) break
+                        val v = (data[s].toInt() and 0xFF) or ((data[s + 1].toInt() and 0xFF) shl 8)
+                        val d = (y * width + x) * 4
+                        out[d] = (((v ushr 8) and 0xF) * 17).toByte()
+                        out[d + 1] = (((v ushr 4) and 0xF) * 17).toByte()
+                        out[d + 2] = ((v and 0xF) * 17).toByte()
+                        out[d + 3] = (((v ushr 12) and 0xF) * 17).toByte()
+                    }
                 }
             }
 
             RageTextureFormat.A8, RageTextureFormat.R8, RageTextureFormat.L8 -> {
-                val count = (width * height).coerceAtMost(data.size - offset)
-                for (i in 0 until count) {
-                    val v = data[offset + i]
-                    val d = i * 4
-                    if (format == RageTextureFormat.L8 || format == RageTextureFormat.R8) {
-                        out[d] = v; out[d + 1] = v; out[d + 2] = v; out[d + 3] = 0xFF.toByte()
-                    } else {
-                        out[d] = 0xFF.toByte(); out[d + 1] = 0xFF.toByte(); out[d + 2] = 0xFF.toByte(); out[d + 3] = v
+                val stride = if (rowStride >= width) rowStride else width
+                for (y in 0 until height) {
+                    val rowOff = offset + y * stride
+                    for (x in 0 until width) {
+                        val s = rowOff + x
+                        if (s >= data.size) break
+                        val v = data[s]
+                        val d = (y * width + x) * 4
+                        if (format == RageTextureFormat.L8 || format == RageTextureFormat.R8) {
+                            out[d] = v; out[d + 1] = v; out[d + 2] = v; out[d + 3] = 0xFF.toByte()
+                        } else {
+                            out[d] = 0xFF.toByte(); out[d + 1] = 0xFF.toByte(); out[d + 2] = 0xFF.toByte(); out[d + 3] = v
+                        }
                     }
                 }
             }

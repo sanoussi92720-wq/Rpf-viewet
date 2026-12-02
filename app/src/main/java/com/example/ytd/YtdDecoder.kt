@@ -109,16 +109,18 @@ object YtdDecoder {
         var mipH = height
         var mipOffset = 0
         var chosenMip = 0
-        val mip0Size = BcnDecoder.calculateMipSizeBytes(width, height, format)
+        val mip0Size = BcnDecoder.calculateMipSizeBytes(width, height, format, stride)
 
         while (chosenMip + 1 < levels && (mipW > MAX_TEXTURE_DIM || mipH > MAX_TEXTURE_DIM)) {
-            mipOffset += BcnDecoder.calculateMipSizeBytes(mipW, mipH, format)
+            val levelStride = if (chosenMip == 0) stride else 0
+            mipOffset += BcnDecoder.calculateMipSizeBytes(mipW, mipH, format, levelStride)
             mipW = (mipW / 2).coerceAtLeast(1)
             mipH = (mipH / 2).coerceAtLeast(1)
             chosenMip++
         }
 
-        val chosenSize = BcnDecoder.calculateMipSizeBytes(mipW, mipH, format)
+        val chosenStride = if (chosenMip == 0) stride else 0
+        val chosenSize = BcnDecoder.calculateMipSizeBytes(mipW, mipH, format, chosenStride)
         val totalRead = mipOffset + chosenSize
         val rawBytes = reader.readBytesAt(dataPointer, totalRead)
         if (rawBytes.size < totalRead) {
@@ -127,7 +129,7 @@ object YtdDecoder {
             if (mip0Bytes.isEmpty()) {
                 throw YtdException.DecodeFailure("Empty pixel buffer for $name")
             }
-            var rgba = BcnDecoder.decodeToRgba8(mip0Bytes, 0, width, height, format)
+            var rgba = BcnDecoder.decodeToRgba8(mip0Bytes, 0, width, height, format, stride)
             var outW = width
             var outH = height
             while (outW > MAX_TEXTURE_DIM || outH > MAX_TEXTURE_DIM) {
@@ -147,7 +149,7 @@ object YtdDecoder {
             )
         }
 
-        var rgba = BcnDecoder.decodeToRgba8(rawBytes, mipOffset, mipW, mipH, format)
+        var rgba = BcnDecoder.decodeToRgba8(rawBytes, mipOffset, mipW, mipH, format, chosenStride)
         var outW = mipW
         var outH = mipH
         while (outW > MAX_TEXTURE_DIM || outH > MAX_TEXTURE_DIM) {
@@ -198,6 +200,6 @@ object YtdDecoder {
         }
         if (samples == 0) return true
         val avgLum = sumLum / samples
-        return maxChroma < 24 && avgLum > 50
+        return maxChroma < 20 && avgLum > 120
     }
 }

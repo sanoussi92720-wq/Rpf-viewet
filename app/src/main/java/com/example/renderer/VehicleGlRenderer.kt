@@ -35,6 +35,7 @@ class VehicleGlRenderer(
         val textureId: Int,
         val normalTexId: Int,
         val specTexId: Int,
+        val detailTexId: Int,
         val diffuseIsNeutral: Boolean
     )
 
@@ -55,6 +56,8 @@ class VehicleGlRenderer(
     private val gpuMeshes = mutableListOf<GpuMesh>()
     private val uploadedTextures = mutableListOf<Int>()
 
+    @Volatile
+    private var activeModel: DecodedVehicleModel? = null
     @Volatile
     private var pendingModel: DecodedVehicleModel? = null
     @Volatile
@@ -280,7 +283,7 @@ class VehicleGlRenderer(
 
     private fun isNonIdentityTint(tint: FloatArray?): Boolean {
         if (!isUsableTint(tint) || tint == null) return false
-        return tint[0] < 0.97f || tint[1] < 0.97f || tint[2] < 0.97f
+        return tint[0] < 0.96f || tint[1] < 0.96f || tint[2] < 0.96f
     }
 
     private fun isGenericNeutralMapName(name: String?): Boolean {
@@ -293,13 +296,14 @@ class VehicleGlRenderer(
     private fun drawSubMesh(mesh: GpuMesh) {
         val m = mesh.material
         val paint = paintFinish
+        val model = activeModel
         val hasTexture = mesh.textureId != 0
-        val resolvedColor = resolveMaterialRgba(m, hasTexture, mesh.diffuseIsNeutral, paint)
+        val resolvedColor = resolveMaterialRgba(model, m, hasTexture, mesh.diffuseIsNeutral, paint)
+        val isLivery = m.isLivery && hasTexture
         val modulateColor = when {
             !hasTexture -> 0
-            m.materialType == VehicleMaterialType.CAR_PAINT &&
-                mesh.diffuseIsNeutral &&
-                (paint != ShowroomPaintFinish.ORIGINAL || isUsableTint(m.shaderDiffuseTint)) -> 1
+            isLivery -> 0
+            m.materialType == VehicleMaterialType.CAR_PAINT && mesh.diffuseIsNeutral -> 1
             mesh.diffuseIsNeutral && isNonIdentityTint(m.shaderDiffuseTint) -> 1
             else -> 0
         }
@@ -307,6 +311,11 @@ class VehicleGlRenderer(
         GLES30.glUniform4fv(GLES30.glGetUniformLocation(vehicleProg, "uBaseColor"), 1, resolvedColor, 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uModulateColor"), modulateColor)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uAlphaCutout"), if (m.isCutoutAlpha) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uIsLivery"), if (isLivery) 1 else 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(vehicleProg, "uBumpiness"), m.bumpiness)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(vehicleProg, "uSpecularFactor"), m.specularFactor)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(vehicleProg, "uSpecularFalloff"), m.specularFalloff)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(vehicleProg, "uEmissiveMult"), m.emissiveMultiplier)
 
         val typeCode = when (m.materialType) {
             VehicleMaterialType.CAR_PAINT -> 0
@@ -347,22 +356,54 @@ class VehicleGlRenderer(
             GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uHasSpecMap"), 0)
         }
 
+        if (mesh.detailTexId != 0) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.detailTexId)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uDetailMap"), 4)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uHasDetailMap"), 1)
+            GLES30.glUniform2f(
+                GLES30.glGetUniformLocation(vehicleProg, "uDetailTileUv"),
+                m.detailTileUv.getOrElse(0) { 1f },
+                m.detailTileUv.getOrElse(1) { 1f }
+            )
+        } else {
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uHasDetailMap"), 0)
+        }
+
         GLES30.glBindVertexArray(mesh.vao)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
     }
 
     private fun resolveMaterialRgba(
+        model: DecodedVehicleModel?,
         m: VehicleMaterial,
         hasTexture: Boolean,
         diffuseIsNeutral: Boolean,
         paint: ShowroomPaintFinish
     ): FloatArray {
-        if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral)) {
+        if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral || m.isLivery)) {
             if (paint == ShowroomPaintFinish.ORIGINAL) {
                 val tint = m.shaderDiffuseTint
+                if (isNonIdentityTint(tint)) return tint!!
+                val orig = model?.originalColors
+                if (orig != null) {
+                    val rgb = when (m.paintLayer) {
+                        2 -> orig.secondaryRgb
+                        3, 6, 7 -> orig.interiorRgb ?: orig.secondaryRgb
+                        4 -> orig.wheelRgb
+                        else -> orig.primaryRgb
+                    }
+                    return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
+                }
                 return if (isUsableTint(tint)) tint!! else m.baseColorRgba
             }
-            val rgb = if (m.paintLayer == 2) paint.secondaryRgb else paint.primaryRgb
+            val orig = model?.originalColors
+            val rgb = when (m.paintLayer) {
+                2 -> paint.secondaryRgb
+                3, 6, 7 -> orig?.interiorRgb ?: paint.secondaryRgb
+                4 -> orig?.wheelRgb ?: floatArrayOf(0.55f, 0.57f, 0.60f)
+                else -> paint.primaryRgb
+            }
             return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
         }
         val tint = m.shaderDiffuseTint
@@ -385,6 +426,7 @@ class VehicleGlRenderer(
     private fun uploadPendingVehicle() {
         clearGpuResources()
         val model = pendingModel ?: return
+        activeModel = model
         val extTxd = pendingTxd
 
         val texCache = HashMap<String, Pair<Int, Boolean>>()
@@ -420,7 +462,8 @@ class VehicleGlRenderer(
             }
             val (normId, _) = resolveTexture(mat.normalTextureName)
             val (specId, _) = resolveTexture(mat.specularTextureName)
-            gpuMeshes.add(uploadSubMesh(sm, mat, diffId, normId, specId, isNeutral))
+            val (detailId, _) = resolveTexture(mat.detailTextureName)
+            gpuMeshes.add(uploadSubMesh(sm, mat, diffId, normId, specId, detailId, isNeutral))
         }
     }
 
@@ -430,6 +473,7 @@ class VehicleGlRenderer(
         texId: Int,
         normalTexId: Int,
         specTexId: Int,
+        detailTexId: Int,
         diffuseIsNeutral: Boolean
     ): GpuMesh {
         val vaoArr = IntArray(1)
@@ -457,16 +501,18 @@ class VehicleGlRenderer(
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo)
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, sm.indices.size * 4, iBuf, GLES30.GL_STATIC_DRAW)
 
-        val stride = 8 * 4
+        val stride = 12 * 4
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
         GLES30.glEnableVertexAttribArray(1)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 3 * 4)
         GLES30.glEnableVertexAttribArray(2)
         GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 6 * 4)
+        GLES30.glEnableVertexAttribArray(3)
+        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, stride, 8 * 4)
 
         GLES30.glBindVertexArray(0)
-        return GpuMesh(vao, vbo, ebo, sm.indices.size, mat, texId, normalTexId, specTexId, diffuseIsNeutral)
+        return GpuMesh(vao, vbo, ebo, sm.indices.size, mat, texId, normalTexId, specTexId, detailTexId, diffuseIsNeutral)
     }
 
     private fun uploadRgbaTexture(tex: DecodedTexture): Int {

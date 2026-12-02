@@ -157,6 +157,7 @@ class VehicleRepository(
         File(context.filesDir, "vehicle_cache_v3").deleteRecursively()
         File(context.filesDir, "vehicle_cache_v4").deleteRecursively()
         File(context.filesDir, "vehicle_cache_v5").deleteRecursively()
+        File(context.filesDir, "vehicle_cache_v6").deleteRecursively()
         File(context.filesDir, "thumbnails").deleteRecursively()
         dao.clearAll()
     }
@@ -184,31 +185,30 @@ class VehicleRepository(
             errorDetail = "لم يتم العثور على المركبة المطلوبة في الفهرس المحلي."
         )
 
-        val legacyV2Dir = File(context.filesDir, "vehicle_cache_v2/${vehicle.id}")
-        if (legacyV2Dir.exists()) legacyV2Dir.deleteRecursively()
-        val legacyV3Dir = File(context.filesDir, "vehicle_cache_v3/${vehicle.id}")
-        if (legacyV3Dir.exists()) legacyV3Dir.deleteRecursively()
-        val legacyV4Dir = File(context.filesDir, "vehicle_cache_v4/${vehicle.id}")
-        if (legacyV4Dir.exists()) legacyV4Dir.deleteRecursively()
+        listOf("vehicle_cache_v2", "vehicle_cache_v3", "vehicle_cache_v4", "vehicle_cache_v5").forEach { oldVer ->
+            val oldDir = File(context.filesDir, "$oldVer/${vehicle.id}")
+            if (oldDir.exists()) oldDir.deleteRecursively()
+        }
 
-        val cacheDir = File(context.filesDir, "vehicle_cache_v5/${vehicle.id}")
+        val cacheDir = File(context.filesDir, "vehicle_cache_v6/${vehicle.id}")
         val cachedYft = File(cacheDir, "model.rsc7")
         val cachedBaseYft = File(cacheDir, "model_base.rsc7")
         val cachedMetaFile = File(cacheDir, "source_name.txt")
+        val cachedColorsFile = File(cacheDir, "original_colors.txt")
 
         try {
-            val yftPayload: Rsc7Payload
-            val fallbackBaseYft: Rsc7Payload?
-            val ytdPayloads: List<Rsc7Payload>
+            val rawModel: DecodedVehicleModel
+            var decodedTxd: DecodedTextureDictionary? = null
             val sourceModelFile: String
-            val extractWarnings = mutableListOf<String>()
+            val originalColors: com.example.scanner.VehiclePaintColors?
+            val warnings = mutableListOf<String>()
 
             if (cachedYft.exists() && cachedYft.length() > 16L) {
-                yftPayload = readCachedRsc7(cachedYft)
-                fallbackBaseYft = if (cachedBaseYft.exists() && cachedBaseYft.length() > 16L) {
+                val yftPayload = readCachedRsc7(cachedYft)
+                val fallbackBaseYft = if (cachedBaseYft.exists() && cachedBaseYft.length() > 16L) {
                     readCachedRsc7(cachedBaseYft)
                 } else null
-                ytdPayloads = cacheDir.listFiles { f -> f.name.startsWith("txd_") && f.name.endsWith(".rsc7") }
+                val ytdPayloads = cacheDir.listFiles { f -> f.name.startsWith("txd_") && f.name.endsWith(".rsc7") }
                     ?.sortedBy { it.name }
                     ?.mapNotNull { runCatching { readCachedRsc7(it) }.getOrNull() }
                     ?: emptyList()
@@ -217,54 +217,71 @@ class VehicleRepository(
                 } else {
                     (vehicle.yftHiEntryPath ?: vehicle.yftEntryPath ?: "${vehicle.modelName}.yft").substringAfterLast('/')
                 }
+                originalColors = if (cachedColorsFile.exists()) {
+                    com.example.scanner.VehiclePaintColors.fromCacheString(cachedColorsFile.readText())
+                } else null
+
+                for (ytdP in ytdPayloads) {
+                    try {
+                        val part = YtdDecoder.decode(ytdP)
+                        decodedTxd = if (decodedTxd == null) part else decodedTxd.mergeWith(part)
+                    } catch (e: YtdException) {
+                        warnings.add(e.message ?: "Texture dictionary decode warning")
+                    }
+                }
+                decodedTxd?.warnings?.let { warnings.addAll(it) }
+                rawModel = YftDecoder.decode(yftPayload, vehicle.modelName, fallbackBaseYft)
             } else {
-                val bundle = extractFromDlcArchive(vehicle, preferHiLod, aesKey)
-                yftPayload = bundle.primaryYft
-                fallbackBaseYft = bundle.fallbackBaseYft
-                ytdPayloads = bundle.orderedYtds
+                val bundle = extractAndDecodeFromDlcArchive(vehicle, preferHiLod, aesKey)
+                rawModel = bundle.decodedModel
+                decodedTxd = bundle.decodedTxd
                 sourceModelFile = bundle.sourceModelFile
-                extractWarnings.addAll(bundle.warnings)
+                originalColors = bundle.originalColors
+                warnings.addAll(bundle.warnings)
+
                 // Persist extracted RSC7 payloads so vehicle works completely offline & fast on revisit
                 cacheDir.mkdirs()
-                writeCachedRsc7(cachedYft, yftPayload)
-                if (fallbackBaseYft != null) writeCachedRsc7(cachedBaseYft, fallbackBaseYft)
-                ytdPayloads.forEachIndexed { idx, p ->
+                writeCachedRsc7(cachedYft, bundle.primaryYft)
+                if (bundle.fallbackBaseYft != null) writeCachedRsc7(cachedBaseYft, bundle.fallbackBaseYft)
+                bundle.orderedYtds.forEachIndexed { idx, p ->
                     writeCachedRsc7(File(cacheDir, "txd_%02d.rsc7".format(idx)), p)
                 }
                 runCatching { cachedMetaFile.writeText(sourceModelFile) }
-            }
-
-            val warnings = mutableListOf<String>()
-            warnings.addAll(extractWarnings)
-            var decodedTxd: DecodedTextureDictionary? = null
-            for (ytdP in ytdPayloads) {
-                try {
-                    val part = YtdDecoder.decode(ytdP)
-                    decodedTxd = if (decodedTxd == null) part else decodedTxd.mergeWith(part)
-                } catch (e: YtdException) {
-                    warnings.add(e.message ?: "Texture dictionary decode warning")
+                if (originalColors != null) {
+                    runCatching { cachedColorsFile.writeText(originalColors.toCacheString()) }
                 }
             }
-            decodedTxd?.warnings?.let { warnings.addAll(it) }
-            if (decodedTxd == null) {
-                warnings.add("No external .ytd found; using embedded/shader defaults")
+
+            if (decodedTxd == null && rawModel.embeddedTextures == null) {
+                warnings.add("No external .ytd or embedded texture dictionary found; missing textures reported")
             }
 
-            val rawModel = YftDecoder.decode(yftPayload, vehicle.modelName, fallbackBaseYft)
             val resolvedLoaded = LinkedHashSet<String>()
             val resolvedMissing = LinkedHashSet<String>()
             decodedTxd?.textures?.values?.forEach { resolvedLoaded.add(it.name) }
             rawModel.embeddedTextures?.textures?.values?.forEach { resolvedLoaded.add(it.name) }
 
+            fun hasTex(name: String?): Boolean {
+                if (name.isNullOrBlank()) return true
+                return decodedTxd?.find(name) != null || rawModel.embeddedTextures?.find(name) != null
+            }
+
             for (mat in rawModel.materials) {
                 val diffCandidates = (listOfNotNull(mat.diffuseTextureName) + mat.candidateDiffuseTextures).distinct()
                 if (diffCandidates.isNotEmpty()) {
-                    val matched = diffCandidates.firstOrNull { cand ->
-                        decodedTxd?.find(cand) != null || rawModel.embeddedTextures?.find(cand) != null
-                    }
+                    val matched = diffCandidates.firstOrNull { cand -> hasTex(cand) }
                     if (matched == null) {
                         resolvedMissing.add(diffCandidates.first())
                     }
+                }
+                if (!mat.normalTextureName.isNullOrBlank() && !hasTex(mat.normalTextureName)) {
+                    resolvedMissing.add(mat.normalTextureName)
+                }
+                if (!mat.specularTextureName.isNullOrBlank() && !hasTex(mat.specularTextureName)) {
+                    resolvedMissing.add(mat.specularTextureName)
+                }
+                if (!mat.detailTextureName.isNullOrBlank() && !hasTex(mat.detailTextureName)) {
+                    resolvedMissing.add(mat.detailTextureName)
                 }
             }
 
@@ -277,7 +294,7 @@ class VehicleRepository(
                     }
                 ).distinct().take(40)
 
-            val materialDiagnostics = rawModel.materials.take(32).map { mat ->
+            val materialDiagnostics = rawModel.materials.take(64).map { mat ->
                 val diffCandidates = (listOfNotNull(mat.diffuseTextureName) + mat.candidateDiffuseTextures).distinct()
                 val texDesc = when {
                     diffCandidates.isEmpty() -> {
@@ -286,16 +303,21 @@ class VehicleRepository(
                         else "shader-only"
                     }
                     else -> {
-                        val matched = diffCandidates.firstOrNull { cand ->
-                            decodedTxd?.find(cand) != null || rawModel.embeddedTextures?.find(cand) != null
-                        }
+                        val matched = diffCandidates.firstOrNull { cand -> hasTex(cand) }
                         if (matched != null) "$matched [OK]" else "${diffCandidates.first()} [MISSING]"
                     }
                 }
-                "#${mat.index} ${mat.shaderName} -> $texDesc (${mat.materialType.name})"
+                val extraFlags = buildList {
+                    if (!mat.normalTextureName.isNullOrBlank() && !hasTex(mat.normalTextureName)) add("n:${mat.normalTextureName}[MISSING]")
+                    if (!mat.specularTextureName.isNullOrBlank() && !hasTex(mat.specularTextureName)) add("s:${mat.specularTextureName}[MISSING]")
+                    if (!mat.detailTextureName.isNullOrBlank() && !hasTex(mat.detailTextureName)) add("d:${mat.detailTextureName}[MISSING]")
+                }
+                val extraSuffix = if (extraFlags.isEmpty()) "" else " | ${extraFlags.joinToString(",")}"
+                "#${mat.index} ${mat.shaderName} -> $texDesc (${mat.materialType.name})$extraSuffix"
             }
 
             val decodedModel = rawModel.copy(
+                originalColors = originalColors,
                 diagnostics = rawModel.diagnostics.copy(
                     loadedTextureNames = resolvedLoaded.toList().sorted(),
                     missingTextureNames = resolvedMissing.toList().sorted(),
@@ -353,11 +375,14 @@ class VehicleRepository(
         val fallbackBaseYft: Rsc7Payload?,
         /** Ordered lowest-priority (shared/parent) to highest-priority (vehicle +hi.ytd) */
         val orderedYtds: List<Rsc7Payload>,
+        val decodedModel: DecodedVehicleModel,
+        val decodedTxd: DecodedTextureDictionary?,
+        val originalColors: com.example.scanner.VehiclePaintColors?,
         val sourceModelFile: String,
         val warnings: List<String> = emptyList()
     )
 
-    private fun extractFromDlcArchive(
+    private fun extractAndDecodeFromDlcArchive(
         vehicle: VehicleEntity,
         preferHiLod: Boolean,
         aesKey: ByteArray?
@@ -371,26 +396,43 @@ class VehicleRepository(
         return try {
             SafFileSeekableSource(pfd).use { src ->
                 Rpf7Archive.open(src, aesKey).use { root ->
-                    // Parse txdRelationships from vehicles.meta inside dlc.rpf
                     val txdParents = HashMap<String, String>()
-                    for (metaEntry in root.findByName("vehicles.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
-                        runCatching { txdParents.putAll(VehiclesMetaParser.parseTxdRelationships(root.extractBinary(metaEntry))) }
-                    }
+                    val customCarCols = HashMap<Int, FloatArray>()
+                    val carVarXmls = mutableListOf<ByteArray>()
 
-                    val targetArchive = if (vehicle.nestedRpfPath != null) {
-                        val nestedEntry = root.entries
-                            .filterIsInstance<RpfEntry.BinaryFile>()
-                            .firstOrNull { it.path.equals(vehicle.nestedRpfPath, ignoreCase = true) }
-                            ?: throw RpfException.EntryNotFound(vehicle.nestedRpfPath)
-                        root.openNestedRpf(nestedEntry, tmpDir)
-                    } else {
-                        root
-                    }
-
-                    targetArchive.use { arch ->
-                        for (metaEntry in arch.findByName("vehicles.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
-                            runCatching { txdParents.putAll(VehiclesMetaParser.parseTxdRelationships(arch.extractBinary(metaEntry))) }
+                    fun scanMetadataIn(archive: Rpf7Archive) {
+                        for (metaEntry in archive.findByName("vehicles.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
+                            runCatching { txdParents.putAll(VehiclesMetaParser.parseTxdRelationships(archive.extractBinary(metaEntry))) }
                         }
+                        for (colsEntry in archive.findByName("carcols.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
+                            runCatching { customCarCols.putAll(com.example.scanner.CarVariationsParser.parseCarCols(archive.extractBinary(colsEntry))) }
+                        }
+                        for (varsEntry in archive.findByName("carvariations.meta").filterIsInstance<RpfEntry.BinaryFile>()) {
+                            runCatching { carVarXmls.add(archive.extractBinary(varsEntry)) }
+                        }
+                    }
+
+                    scanMetadataIn(root)
+
+                    val openedSubArchives = mutableListOf<Rpf7Archive>()
+                    try {
+                        val arch = if (vehicle.nestedRpfPath != null) {
+                            val segments = vehicle.nestedRpfPath.split("::")
+                            var current: Rpf7Archive = root
+                            for (seg in segments) {
+                                val nestedEntry = current.entries
+                                    .filterIsInstance<RpfEntry.BinaryFile>()
+                                    .firstOrNull { it.path.equals(seg, ignoreCase = true) }
+                                    ?: throw RpfException.EntryNotFound(seg)
+                                current = current.openNestedRpf(nestedEntry, tmpDir)
+                                openedSubArchives.add(current)
+                            }
+                            current
+                        } else {
+                            root
+                        }
+
+                        if (arch !== root) scanMetadataIn(arch)
 
                         val chosenYftPath = if (preferHiLod && vehicle.yftHiEntryPath != null) {
                             vehicle.yftHiEntryPath
@@ -539,29 +581,31 @@ class VehicleRepository(
                             }
                         }
 
-                        // 4. Search sibling nested .rpf files in dlc.rpf for shared/primary/+hi YTDs
+                        // 4. Search sibling nested .rpf files in dlc.rpf for shared/primary/+hi YTDs and carcols/carvariations
                         val siblingRpfs = root.findByExtension(".rpf")
                             .filterIsInstance<RpfEntry.BinaryFile>()
                             .filter { !it.path.equals(vehicle.nestedRpfPath, ignoreCase = true) }
                         for (sibEntry in siblingRpfs) {
-                            val sibLow = sibEntry.name.lowercase()
-                            val likelyTextureRpf = !foundPrimary || !foundHi ||
-                                sibLow.contains("tex") || sibLow.contains("share") || sibLow.contains("veh")
-                            if (!likelyTextureRpf) continue
                             runCatching {
                                 root.openNestedRpf(sibEntry, tmpDir).use { sib ->
-                                    val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
-                                    for (y in sibYtds) {
-                                        val low = y.name.lowercase()
-                                        val lowStem = low.removeSuffix(".ytd")
-                                        when {
-                                            low in hiYtdNames -> addYtdTo(hiYtds, sib, "sib_${sibEntry.name}", y)
-                                            low in primaryFileNames -> addYtdTo(primaryYtds, sib, "sib_${sibEntry.name}", y)
-                                            low.contains("vehshare") ||
-                                                parentChain.any { low == "$it.ytd" } ||
-                                                lowStem.contains(modelLow) ||
-                                                ((!foundPrimary || !foundHi) && sibYtds.size <= 16) ->
-                                                addYtdTo(lowPriorityYtds, sib, "sib_${sibEntry.name}", y)
+                                    scanMetadataIn(sib)
+                                    val sibLow = sibEntry.name.lowercase()
+                                    val likelyTextureRpf = !foundPrimary || !foundHi ||
+                                        sibLow.contains("tex") || sibLow.contains("share") || sibLow.contains("veh")
+                                    if (likelyTextureRpf) {
+                                        val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
+                                        for (y in sibYtds) {
+                                            val low = y.name.lowercase()
+                                            val lowStem = low.removeSuffix(".ytd")
+                                            when {
+                                                low in hiYtdNames -> addYtdTo(hiYtds, sib, "sib_${sibEntry.name}", y)
+                                                low in primaryFileNames -> addYtdTo(primaryYtds, sib, "sib_${sibEntry.name}", y)
+                                                low.contains("vehshare") ||
+                                                    parentChain.any { low == "$it.ytd" } ||
+                                                    lowStem.contains(modelLow) ||
+                                                    ((!foundPrimary || !foundHi) && sibYtds.size <= 16) ->
+                                                    addYtdTo(lowPriorityYtds, sib, "sib_${sibEntry.name}", y)
+                                            }
                                         }
                                     }
                                 }
@@ -570,13 +614,105 @@ class VehicleRepository(
                             }
                         }
 
+                        // Decode YFT & current YTD layers so we can hunt down any remaining missing material textures across the DLC
+                        val orderedYtds = (lowPriorityYtds + primaryYtds + hiYtds).toMutableList()
+                        var decodedTxd: DecodedTextureDictionary? = null
+                        for (ytdP in orderedYtds) {
+                            try {
+                                val part = YtdDecoder.decode(ytdP)
+                                decodedTxd = if (decodedTxd == null) part else decodedTxd.mergeWith(part)
+                            } catch (e: YtdException) {
+                                extractWarnings.add(e.message ?: "Texture dictionary decode warning")
+                            }
+                        }
+                        decodedTxd?.warnings?.let { extractWarnings.addAll(it) }
+
+                        val rawModel = YftDecoder.decode(primaryYft, vehicle.modelName, fallbackBaseYft)
+
+                        fun texExists(name: String?): Boolean {
+                            if (name.isNullOrBlank()) return true
+                            return decodedTxd?.find(name) != null || rawModel.embeddedTextures?.find(name) != null
+                        }
+
+                        val missingNeeded = LinkedHashSet<String>()
+                        for (mat in rawModel.materials) {
+                            val diffCands = (listOfNotNull(mat.diffuseTextureName) + mat.candidateDiffuseTextures).distinct()
+                            if (diffCands.isNotEmpty() && diffCands.none { texExists(it) }) {
+                                diffCands.forEach { missingNeeded.add(DecodedTextureDictionary.normalizeKey(it)) }
+                            }
+                            if (!mat.normalTextureName.isNullOrBlank() && !texExists(mat.normalTextureName)) {
+                                missingNeeded.add(DecodedTextureDictionary.normalizeKey(mat.normalTextureName))
+                            }
+                            if (!mat.specularTextureName.isNullOrBlank() && !texExists(mat.specularTextureName)) {
+                                missingNeeded.add(DecodedTextureDictionary.normalizeKey(mat.specularTextureName))
+                            }
+                            if (!mat.detailTextureName.isNullOrBlank() && !texExists(mat.detailTextureName)) {
+                                missingNeeded.add(DecodedTextureDictionary.normalizeKey(mat.detailTextureName))
+                            }
+                        }
+
+                        // Targeted fallback scan: inspect remaining unvisited .ytd entries in arch, root, and siblings/deep RPFs if textures remain missing
+                        if (missingNeeded.isNotEmpty()) {
+                            fun scanRemainingYtds(archive: Rpf7Archive, tag: String, entries: List<RpfEntry.ResourceFile>) {
+                                for (y in entries) {
+                                    if (missingNeeded.isEmpty()) break
+                                    val key = "$tag:${y.path.lowercase()}"
+                                    if (key in addedKeys) continue
+                                    runCatching {
+                                        val payload = archive.extractResource(y)
+                                        val candDict = YtdDecoder.decode(payload)
+                                        val hits = missingNeeded.filter { candDict.find(it) != null }
+                                        if (hits.isNotEmpty()) {
+                                            addedKeys.add(key)
+                                            orderedYtds.add(0, payload)
+                                            decodedTxd = if (decodedTxd == null) candDict else candDict.mergeWith(decodedTxd!!)
+                                            hits.forEach { missingNeeded.remove(it) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            scanRemainingYtds(arch, "arch", allYtdsInArch)
+                            if (missingNeeded.isNotEmpty()) {
+                                scanRemainingYtds(root, "root", allYtdsInRoot)
+                            }
+                            if (missingNeeded.isNotEmpty()) {
+                                for (sibEntry in siblingRpfs) {
+                                    if (missingNeeded.isEmpty()) break
+                                    runCatching {
+                                        root.openNestedRpf(sibEntry, tmpDir).use { sib ->
+                                            val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
+                                            scanRemainingYtds(sib, "sib_${sibEntry.name}", sibYtds)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        var originalColors: com.example.scanner.VehiclePaintColors? = null
+                        for (varsXml in carVarXmls) {
+                            val parsedVars = com.example.scanner.CarVariationsParser.parseCarVariations(varsXml, customCarCols)
+                            val found = parsedVars[modelLow] ?: parsedVars[baseTxdName]
+                            if (found != null) {
+                                originalColors = found
+                                break
+                            }
+                        }
+
                         ExtractedAssetBundle(
                             primaryYft = primaryYft,
                             fallbackBaseYft = fallbackBaseYft,
-                            orderedYtds = lowPriorityYtds + primaryYtds + hiYtds,
+                            orderedYtds = orderedYtds,
+                            decodedModel = rawModel,
+                            decodedTxd = decodedTxd,
+                            originalColors = originalColors,
                             sourceModelFile = chosenYftPath.substringAfterLast('/'),
                             warnings = extractWarnings
                         )
+                    } finally {
+                        openedSubArchives.asReversed().forEach { sub ->
+                            runCatching { sub.close() }
+                        }
                     }
                 }
             }

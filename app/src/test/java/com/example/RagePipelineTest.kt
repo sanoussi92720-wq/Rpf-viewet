@@ -6,7 +6,9 @@ import com.example.rpf.Rpf7Archive
 import com.example.rpf.RpfEncryption
 import com.example.rpf.RpfEntry
 import com.example.rpf.RpfException
+import com.example.scanner.CarVariationsParser
 import com.example.scanner.DlcPackageInspector
+import com.example.scanner.VehiclePaintColors
 import com.example.scanner.VehicleStatus
 import com.example.yft.VehicleMaterialType
 import com.example.yft.YftDecoder
@@ -698,6 +700,251 @@ class RagePipelineTest {
         assertEquals(0x22, rgba[1].toInt() and 0xFF)
         assertEquals(0x11, rgba[2].toInt() and 0xFF)
         assertEquals(0xFF, rgba[3].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `carcols and carvariations parser resolves authentic black spawn paint and custom palette indices`() {
+        val carcolsXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CVehicleModelInfoVarGlobal>
+              <Colors>
+                <Item><color value="0xFF102030"/></Item>
+              </Colors>
+            </CVehicleModelInfoVarGlobal>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        val carvarsXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CVehicleModelInfoVariation>
+              <variationData>
+                <Item>
+                  <modelName>bc</modelName>
+                  <colors>
+                    <Item>
+                      <indices content="char_array">0 161 0 156 12</indices>
+                    </Item>
+                  </colors>
+                </Item>
+              </variationData>
+            </CVehicleModelInfoVariation>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        val customCols = CarVariationsParser.parseCarCols(carcolsXml)
+        assertEquals(1, customCols.size)
+        val parsedVars = CarVariationsParser.parseCarVariations(carvarsXml, customCols)
+        val bcColors = parsedVars["bc"]
+        assertNotNull(bcColors)
+        // Index 0 = 0x0D1116 (dark metallic black)
+        assertEquals(0x0D / 255f, bcColors!!.primaryRgb[0], 0.01f)
+        assertEquals(0x11 / 255f, bcColors.primaryRgb[1], 0.01f)
+        assertEquals(0x16 / 255f, bcColors.primaryRgb[2], 0.01f)
+        // Index 161 = custom 0x102030
+        assertEquals(0x10 / 255f, bcColors.secondaryRgb[0], 0.01f)
+        assertEquals(0x20 / 255f, bcColors.secondaryRgb[1], 0.01f)
+        assertEquals(0x30 / 255f, bcColors.secondaryRgb[2], 0.01f)
+
+        val roundTrip = VehiclePaintColors.fromCacheString(bcColors.toCacheString())
+        assertNotNull(roundTrip)
+        assertEquals(bcColors.primaryRgb[0], roundTrip!!.primaryRgb[0], 0.001f)
+        assertNotNull(roundTrip.interiorRgb)
+    }
+
+    @Test
+    fun `multi child FragTypeGroup sharing group and bone preserves every child submesh`() {
+        val sys = ByteBuffer.allocate(0x1800).order(ByteOrder.LITTLE_ENDIAN)
+        val sysBase = 0x50000000L
+        val gfxBase = 0x60000000L
+
+        // FragType at 0x000 -> Primary Drawable at 0x100, PhysicsLODGroup at 0x800
+        sys.position(0x30); sys.putLong(sysBase + 0x100)
+        sys.position(0xF0); sys.putLong(sysBase + 0x800)
+
+        // Drawable at 0x100 -> ShaderGroup at 0x180, Skeleton at 0x600, LOD0 at 0x480
+        sys.position(0x100 + 0x10); sys.putLong(sysBase + 0x180)
+        sys.putLong(sysBase + 0x600)
+        sys.position(0x100 + 0x50); sys.putLong(sysBase + 0x480)
+
+        // ShaderGroup at 0x180 -> 1 shader
+        sys.position(0x180 + 0x08); sys.putLong(0L)
+        sys.putLong(sysBase + 0x1A0); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x1A0); sys.putLong(sysBase + 0x1C0)
+        sys.position(0x1C0); sys.putLong(sysBase + 0x200); sys.putInt(JenkinsHash.hash("vehicle_mesh").toInt())
+        sys.put(1); sys.put(0); sys.putShort(0); sys.putShort(20); sys.putShort(16); sys.putInt(0)
+        sys.putInt(JenkinsHash.hash("vehicle_mesh.sps").toInt())
+        sys.position(0x200); sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x280)
+        sys.position(0x210); sys.putInt(JenkinsHash.hash("DiffuseSampler").toInt())
+        sys.position(0x280 + 0x28); sys.putLong(sysBase + 0x2D0)
+        sys.position(0x2D0); sys.put("engine_diff".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        fun writeModel(lodOff: Int, modelOff: Int, geomOff: Int, vbOff: Int, ibOff: Int, declOff: Int) {
+            sys.position(lodOff); sys.putLong(sysBase + lodOff + 0x10); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(lodOff + 0x10); sys.putLong(sysBase + modelOff)
+            sys.position(modelOff + 0x08); sys.putLong(sysBase + modelOff + 0x30); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(modelOff + 0x20); sys.putLong(sysBase + modelOff + 0x38)
+            sys.position(modelOff + 0x30); sys.putLong(sysBase + geomOff)
+            sys.position(modelOff + 0x38); sys.putShort(0)
+            sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+            sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+            sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+            sys.position(vbOff + 0x08); sys.putShort(32)
+            sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+            sys.position(vbOff + 0x18); sys.putInt(3)
+            sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+            sys.position(declOff); sys.putInt(0x49); sys.putShort(32); sys.put(0); sys.put(3)
+            sys.putLong((6L shl 0) or (6L shl 12) or (5L shl 24))
+            sys.position(ibOff + 0x08); sys.putInt(3)
+            sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+        }
+        writeModel(0x480, 0x4A0, 0x4E0, 0x560, 0x5A0, 0x5D0)
+
+        // Skeleton: 1 bone ("chassis")
+        sys.position(0x600 + 0x20); sys.putLong(sysBase + 0x660)
+        sys.position(0x600 + 0x5E); sys.putShort(1)
+        sys.position(0x660)
+        sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+        sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+        sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+        sys.putShort(-1); sys.putShort(-1); sys.putShort(0); sys.putShort(0)
+        sys.putLong(sysBase + 0x6D0); sys.putShort(0); sys.putShort(0)
+        sys.position(0x6D0); sys.put("chassis".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        // PhysicsLODGroup at 0x800 -> PhysicsLOD1 at 0x820
+        sys.position(0x800 + 0x10); sys.putLong(sysBase + 0x820)
+        sys.position(0x820 + 0xC8); sys.putLong(sysBase + 0x950); sys.putLong(sysBase + 0x970)
+        // Set b114=1, b115=1, b116=1 (groups), b117=2 (2 children sharing the SAME group 0 and bone 0!)
+        sys.position(0x820 + 0x114); sys.put(1); sys.put(1); sys.put(1); sys.put(2)
+
+        // Group 0 at 0xA00
+        sys.position(0x950); sys.putLong(sysBase + 0xA00)
+        sys.position(0xA00 + 0x66); sys.put(0); sys.put(2) // childIndex=0, childrenCount=2
+        sys.position(0xA00 + 0x70); sys.put("chassis".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        // Children array: Child 0 at 0xB00, Child 1 at 0xBE0 — both share groupIndex=0 and boneIndex=0!
+        sys.position(0x970); sys.putLong(sysBase + 0xB00); sys.putLong(sysBase + 0xBE0)
+
+        sys.position(0xB00 + 0x18); sys.putShort(0); sys.putShort(0)
+        sys.position(0xB00 + 0xA0); sys.putLong(sysBase + 0xD00)
+        sys.position(0xD00 + 0x50); sys.putLong(sysBase + 0xD80)
+        writeModel(0xD80, 0xDA0, 0xDE0, 0xE60, 0xEA0, 0xED0)
+
+        sys.position(0xBE0 + 0x18); sys.putShort(0); sys.putShort(0)
+        sys.position(0xBE0 + 0xA0); sys.putLong(sysBase + 0x1000)
+        sys.position(0x1000 + 0x50); sys.putLong(sysBase + 0x1080)
+        writeModel(0x1080, 0x10A0, 0x10E0, 0x1160, 0x11A0, 0x11D0)
+
+        val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) {
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(0f)
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(1f)
+            gfx.putFloat(0f); gfx.putFloat(0f)
+        }
+        gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+        val built = Rsc7Bytes(162, sys.array(), gfx.array())
+        val payload = com.example.rpf.Rsc7Payload(
+            com.example.rpf.Rsc7Header(Rpf7Archive.RSC7_MAGIC, 162, built.sysFlags, built.gfxFlags, sys.capacity(), gfx.capacity()),
+            sys.array(),
+            gfx.array()
+        )
+        val decoded = YftDecoder.decode(payload, "bc")
+        // 1 primary + 2 children in the same group = 3 submeshes (nothing dropped due to semanticKey collision!)
+        assertEquals(3, decoded.subMeshes.size)
+        assertEquals(0, decoded.diagnostics.failedOrUnsupportedParts)
+    }
+
+    @Test
+    fun `colour0 vertex attribute unpacking, detail sampler capture, and padded uncompressed ytd stride`() {
+        val sys = ByteBuffer.allocate(0xA00).order(ByteOrder.LITTLE_ENDIAN)
+        val sysBase = 0x50000000L
+        val gfxBase = 0x60000000L
+
+        // Drawable v165 directly
+        sys.position(0x10); sys.putLong(sysBase + 0x100)
+        sys.position(0x50); sys.putLong(sysBase + 0x380)
+
+        // ShaderGroup with DetailSampler + DiffuseSampler
+        sys.position(0x100 + 0x08); sys.putLong(0L)
+        sys.putLong(sysBase + 0x120); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x120); sys.putLong(sysBase + 0x140)
+        sys.position(0x140); sys.putLong(sysBase + 0x180); sys.putInt(JenkinsHash.hash("vehicle_carbon").toInt())
+        sys.put(2); sys.put(0); sys.putShort(0); sys.putShort(40); sys.putShort(32); sys.putInt(0)
+        sys.putInt(JenkinsHash.hash("vehicle_carbon.sps").toInt())
+
+        sys.position(0x180); sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x220)
+        sys.position(0x190); sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x260)
+        sys.position(0x1A0)
+        sys.putInt(JenkinsHash.hash("DiffuseSampler").toInt())
+        sys.putInt(JenkinsHash.hash("DetailSampler").toInt())
+        sys.position(0x220 + 0x28); sys.putLong(sysBase + 0x2B0)
+        sys.position(0x2B0); sys.put("carbon_diff".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        sys.position(0x260 + 0x28); sys.putLong(sysBase + 0x2D0)
+        sys.position(0x2D0); sys.put("carbon_weave_d".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        // DrawableModel LOD0 with 36-byte vertex: Position(bit0,F3=6), Normal(bit3,F3=6), Colour0(bit4,Color=4), TexCoord0(bit6,F2=5)
+        sys.position(0x380); sys.putLong(sysBase + 0x390); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x390); sys.putLong(sysBase + 0x3B0)
+        sys.position(0x3B0 + 0x08); sys.putLong(sysBase + 0x3E0); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x3B0 + 0x20); sys.putLong(sysBase + 0x3E8)
+        sys.position(0x3E0); sys.putLong(sysBase + 0x400)
+        sys.position(0x3E8); sys.putShort(0)
+
+        sys.position(0x400 + 0x18); sys.putLong(sysBase + 0x480)
+        sys.position(0x400 + 0x38); sys.putLong(sysBase + 0x4C0)
+        sys.position(0x400 + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+
+        sys.position(0x480 + 0x08); sys.putShort(36)
+        sys.position(0x480 + 0x10); sys.putLong(gfxBase)
+        sys.position(0x480 + 0x18); sys.putInt(3)
+        sys.position(0x480 + 0x30); sys.putLong(sysBase + 0x500)
+
+        // Flags = (1<<0) | (1<<3) | (1<<4) | (1<<6) = 0x59
+        sys.position(0x500); sys.putInt(0x59); sys.putShort(36); sys.put(0); sys.put(4)
+        // Packed nibbles: bit0=6(Float3), bit3=6(Float3), bit4=9(Color BGRA), bit6=5(Float2)
+        sys.putLong((6L shl 0) or (6L shl 12) or (9L shl 16) or (5L shl 24))
+
+        sys.position(0x4C0 + 0x08); sys.putInt(3)
+        sys.position(0x4C0 + 0x10); sys.putLong(gfxBase + 0x100)
+
+        val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) {
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(0f) // pos
+            gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(1f) // norm
+            // BGRA bytes -> B=0x20, G=0x40, R=0x80, A=0xFF
+            gfx.put(0x20.toByte()); gfx.put(0x40.toByte()); gfx.put(0x80.toByte()); gfx.put(0xFF.toByte())
+            gfx.putFloat(0.25f); gfx.putFloat(0.75f) // uv
+        }
+        gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+        val built = Rsc7Bytes(165, sys.array(), gfx.array())
+        val payload = com.example.rpf.Rsc7Payload(
+            com.example.rpf.Rsc7Header(Rpf7Archive.RSC7_MAGIC, 165, built.sysFlags, built.gfxFlags, sys.capacity(), gfx.capacity()),
+            sys.array(),
+            gfx.array()
+        )
+        val decoded = YftDecoder.decode(payload, "bc")
+        val mat = decoded.materials[0]
+        assertEquals(VehicleMaterialType.DARK_TRIM, mat.materialType)
+        assertEquals("carbon_weave_d", mat.detailTextureName)
+        val sm = decoded.subMeshes[0]
+        assertEquals(36, sm.interleavedVertices.size) // 3 verts * 12 floats
+        assertEquals(0x80 / 255f, sm.interleavedVertices[8], 0.01f)
+        assertEquals(0x40 / 255f, sm.interleavedVertices[9], 0.01f)
+        assertEquals(0x20 / 255f, sm.interleavedVertices[10], 0.01f)
+        assertEquals(1.0f, sm.interleavedVertices[11], 0.01f)
+
+        // Verify padded rowStride=16 on 2x2 A8R8G8B8 (row 0 = blue, 8 bytes pad, row 1 = red)
+        val padded = ByteArray(32)
+        // row 0 px 0,1: BGRA = FF,00,00,FF
+        for (px in 0..1) {
+            padded[px * 4 + 0] = 0xFF.toByte(); padded[px * 4 + 3] = 0xFF.toByte()
+        }
+        // row 1 starts at byte 16: BGRA = 00,00,FF,FF (red)
+        for (px in 0..1) {
+            padded[16 + px * 4 + 2] = 0xFF.toByte(); padded[16 + px * 4 + 3] = 0xFF.toByte()
+        }
+        val rgba = BcnDecoder.decodeToRgba8(padded, 0, 2, 2, RageTextureFormat.A8R8G8B8, rowStride = 16)
+        assertEquals(0xFF, rgba[2 * 4 + 0].toInt() and 0xFF) // row 1 px 0 R == 255
+        assertEquals(0x00, rgba[2 * 4 + 2].toInt() and 0xFF) // row 1 px 0 B == 0
     }
 
     // --- Test Binary Builders for Spec-Compliant RPF7 / RSC7 ---
