@@ -51,8 +51,10 @@ object YtdDecoder {
                 val key = DecodedTextureDictionary.normalizeKey(tex.name)
                 if (key.isNotEmpty()) {
                     byName[key] = tex
+                    byHash[JenkinsHash.hash(key)] = tex
                 }
                 byHash[tex.nameHash] = tex
+                hashes.getOrNull(i)?.let { h -> byHash[h] = tex }
             } catch (e: Exception) {
                 warnings.add(e.message ?: "Skipped malformed texture #$i")
             }

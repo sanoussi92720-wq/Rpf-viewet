@@ -1,6 +1,7 @@
 package com.example.renderer
 
 import android.opengl.GLES30
+import android.util.Log
 
 internal object ShowroomShaders {
 
@@ -277,6 +278,11 @@ internal object ShowroomShaders {
         GLES30.glAttachShader(prog, vs)
         GLES30.glAttachShader(prog, fs)
         GLES30.glLinkProgram(prog)
+        val linkStatus = IntArray(1)
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, linkStatus, 0)
+        if (linkStatus[0] == 0) {
+            Log.e("ShowroomShaders", "Program link error: ${GLES30.glGetProgramInfoLog(prog)}")
+        }
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
         return prog
@@ -286,6 +292,11 @@ internal object ShowroomShaders {
         val shader = GLES30.glCreateShader(type)
         GLES30.glShaderSource(shader, src)
         GLES30.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            Log.e("ShowroomShaders", "Shader compile error ($type): ${GLES30.glGetShaderInfoLog(shader)}")
+        }
         return shader
     }
 }

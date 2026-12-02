@@ -361,6 +361,172 @@ class RagePipelineTest {
         Rpf7Archive.open(ByteArraySeekableSource(ByteArray(64)))
     }
 
+    @Test
+    fun `two-pass wheel instancing and base yft supplementation recover wheels even when wheel_r precedes wheel_f or hi yft has non-wheel children`() {
+        // Construct base .yft having wheel_r (null UndamagedEntity) BEFORE wheel_f (valid UndamagedEntity)
+        fun buildBikeYft(includeWheelDrawableInF: Boolean): com.example.rpf.Rsc7Payload {
+            val sys = ByteBuffer.allocate(0x1400).order(ByteOrder.LITTLE_ENDIAN)
+            val sysBase = 0x50000000L
+            val gfxBase = 0x60000000L
+
+            sys.position(0x30); sys.putLong(sysBase + 0x100)
+            sys.position(0xF0); sys.putLong(sysBase + 0x700)
+
+            sys.position(0x100 + 0x10); sys.putLong(sysBase + 0x180); sys.putLong(sysBase + 0x500)
+            sys.position(0x100 + 0x50); sys.putLong(sysBase + 0x380)
+
+            sys.position(0x180 + 0x08); sys.putLong(0L); sys.putLong(sysBase + 0x1A0); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(0x1A0); sys.putLong(sysBase + 0x1C0)
+            sys.position(0x1C0); sys.putLong(0L); sys.putInt(JenkinsHash.hash("vehicle_tire").toInt())
+
+            fun writeModelAt(lodOff: Int, modelOff: Int, geomOff: Int, vbOff: Int, ibOff: Int, declOff: Int, boneIdx: Int = 0) {
+                sys.position(lodOff); sys.putLong(sysBase + lodOff + 0x10); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+                sys.position(lodOff + 0x10); sys.putLong(sysBase + modelOff)
+                sys.position(modelOff + 0x08); sys.putLong(sysBase + modelOff + 0x30); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+                sys.position(modelOff + 0x20); sys.putLong(sysBase + modelOff + 0x38)
+                sys.position(modelOff + 0x2E); sys.put(0); sys.put(boneIdx.toByte())
+                sys.position(modelOff + 0x30); sys.putLong(sysBase + geomOff)
+                sys.position(modelOff + 0x38); sys.putShort(0)
+                sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+                sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+                sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+                sys.position(vbOff + 0x08); sys.putShort(32)
+                sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+                sys.position(vbOff + 0x18); sys.putInt(3)
+                sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+                sys.position(declOff); sys.putInt(0x49); sys.putShort(32); sys.put(0); sys.put(3)
+                sys.putLong((6L shl 0) or (6L shl 12) or (5L shl 24))
+                sys.position(ibOff + 0x08); sys.putInt(3)
+                sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+            }
+            // Primary Drawable uses rigid BoneIndex = 3 (swingarm at Y = -0.5, Z = 0.2)!
+            writeModelAt(0x380, 0x3A0, 0x3E0, 0x460, 0x4A0, 0x4D0, boneIdx = 3)
+
+            // Skeleton at 0x500 with 4 bones (80-byte stride): chassis, wheel_r, wheel_f, swingarm
+            sys.position(0x500 + 0x20); sys.putLong(sysBase + 0x570)
+            sys.position(0x500 + 0x5E); sys.putShort(4)
+            fun writeBone80(off: Int, tx: Float, ty: Float, tz: Float, parent: Int, boneId: Int, nameOff: Int, name: String) {
+                sys.position(off)
+                sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+                sys.putFloat(tx); sys.putFloat(ty); sys.putFloat(tz); sys.putFloat(1f)
+                sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+                sys.putShort(-1); sys.putShort(parent.toShort())
+                sys.putShort(0); sys.putShort(0)
+                sys.putLong(sysBase + nameOff)
+                sys.putShort(0); sys.putShort(boneId.toShort())
+                sys.position(nameOff); sys.put(name.toByteArray(Charsets.US_ASCII)); sys.put(0)
+            }
+            writeBone80(0x570, 0f, 0f, 0f, -1, 0, 0x6B0, "chassis")
+            writeBone80(0x5C0, 0f, -0.75f, 0.25f, 0, 101, 0x6C0, "wheel_r")
+            writeBone80(0x610, 0f, 0.75f, 0.25f, 0, 102, 0x6D0, "wheel_f")
+            writeBone80(0x660, 0f, -0.50f, 0.20f, 0, 103, 0x6E0, "swingarm")
+
+            // PhysicsLODGroup -> PhysicsLOD1 -> 3 groups (forks, wheel_r, wheel_f)
+            sys.position(0x700 + 0x10); sys.putLong(sysBase + 0x720)
+            sys.position(0x720 + 0xC8); sys.putLong(sysBase + 0x850); sys.putLong(sysBase + 0x870)
+            sys.position(0x720 + 0x114); sys.put(3); sys.put(3); sys.put(3)
+
+            // Group ptrs + structs
+            sys.position(0x850); sys.putLong(sysBase + 0x900); sys.putLong(sysBase + 0x990); sys.putLong(sysBase + 0xA20)
+            sys.position(0x900 + 0x70); sys.put("forks".toByteArray(Charsets.US_ASCII)); sys.put(0)
+            sys.position(0x990 + 0x70); sys.put("wheel_r".toByteArray(Charsets.US_ASCII)); sys.put(0)
+            sys.position(0xA20 + 0x70); sys.put("wheel_f".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+            // Child ptrs: [0]=forks (valid drawable), [1]=wheel_r (null UndamagedEntity), [2]=wheel_f (valid in base, null in _hi)
+            sys.position(0x870); sys.putLong(sysBase + 0xB00); sys.putLong(sysBase + 0xBC0); sys.putLong(sysBase + 0xC80)
+
+            sys.position(0xB00 + 0x18); sys.putShort(0); sys.putShort(103)
+            sys.position(0xB00 + 0xA0); sys.putLong(sysBase + 0xE00) // forks drawable
+            sys.position(0xE00 + 0x50); sys.putLong(sysBase + 0xEA0)
+            writeModelAt(0xEA0, 0xEC0, 0xF00, 0xF80, 0xFC0, 0xFF0)
+
+            sys.position(0xBC0 + 0x18); sys.putShort(1); sys.putShort(101)
+            sys.position(0xBC0 + 0xA0); sys.putLong(0L) // wheel_r BEFORE wheel_f and null!
+
+            sys.position(0xC80 + 0x18); sys.putShort(2); sys.putShort(102)
+            sys.position(0xC80 + 0xA0); sys.putLong(if (includeWheelDrawableInF) sysBase + 0x1080 else 0L)
+            if (includeWheelDrawableInF) {
+                sys.position(0x1080 + 0x50); sys.putLong(sysBase + 0x1120)
+                writeModelAt(0x1120, 0x1140, 0x1180, 0x1200, 0x1240, 0x1270)
+            }
+
+            val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(3) { idx ->
+                gfx.putFloat(idx * 0.1f); gfx.putFloat(0f); gfx.putFloat(0f)
+                gfx.putFloat(0f); gfx.putFloat(0f); gfx.putFloat(1f)
+                gfx.putFloat(0f); gfx.putFloat(0f)
+            }
+            gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+            val built = Rsc7Bytes(162, sys.array(), gfx.array())
+            return com.example.rpf.Rsc7Payload(
+                com.example.rpf.Rsc7Header(
+                    Rpf7Archive.RSC7_MAGIC, 162, built.sysFlags, built.gfxFlags, sys.capacity(), gfx.capacity()
+                ),
+                sys.array(),
+                gfx.array()
+            )
+        }
+
+        val hiPayload = buildBikeYft(includeWheelDrawableInF = false)
+        val basePayload = buildBikeYft(includeWheelDrawableInF = true)
+        val decoded = YftDecoder.decode(hiPayload, "110i2019", fallbackBasePayload = basePayload)
+
+        // Body (rigid bone 3) + forks + wheel_r (instanced from base's wheel_f!) + wheel_f = 4 submeshes, 0 failed!
+        assertEquals(4, decoded.subMeshes.size)
+        assertEquals(0, decoded.diagnostics.failedOrUnsupportedParts)
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_r") })
+        assertTrue(decoded.subMeshes.any { it.name.startsWith("wheel_f") })
+
+        // Verify Primary rigid BoneIndex = 3 placed vertex 0 at swingarm (0, -0.5, 0.2) Z-up -> (0, 0.2, 0.5) Y-up
+        val body = decoded.subMeshes[0]
+        assertEquals(0.20f, body.interleavedVertices[1], 0.01f)
+        assertEquals(0.50f, body.interleavedVertices[2], 0.01f)
+
+        // Verify wheel_r placed at Z-up (0, -0.75, 0.25) -> Y-up (0, 0.25, 0.75)
+        val wheelR = decoded.subMeshes.first { it.name.startsWith("wheel_r") }
+        assertEquals(0.25f, wheelR.interleavedVertices[1], 0.01f)
+        assertEquals(0.75f, wheelR.interleavedVertices[2], 0.01f)
+    }
+
+    @Test
+    fun `uncompressed rsc7 resource extraction and extended formats b5g6r5 and bc7 typeless decode cleanly`() {
+        // 1. Test B5G6R5_UNORM (pure green 0x07E0 in little-endian: 0xE0, 0x07)
+        val rgb565 = BcnDecoder.decodeToRgba8(byteArrayOf(0xE0.toByte(), 0x07), 0, 1, 1, RageTextureFormat.DXGI_B5G6R5_UNORM)
+        assertEquals(0, rgb565[0].toInt() and 0xFF)
+        assertEquals(255, rgb565[1].toInt() and 0xFF)
+        assertEquals(0, rgb565[2].toInt() and 0xFF)
+
+        // 2. Test BC7_TYPELESS (97) decoding
+        val bc7 = ByteArray(16).apply { this[0] = 0x40 }
+        val bc7Rgba = BcnDecoder.decodeToRgba8(bc7, 0, 4, 4, RageTextureFormat.DXGI_BC7_TYPELESS)
+        assertEquals(4 * 4 * 4, bc7Rgba.size)
+
+        // 3. Test Rpf7Archive extractResource fallback when RSC7 body is uncompressed (raw sys+gfx bytes)
+        val ytd = buildSampleYtdRsc7("uncompressed_tex", 4, 4)
+        val rawBody = ByteArray(16 + ytd.systemData.size + ytd.graphicsData.size)
+        val bb = ByteBuffer.wrap(rawBody).order(ByteOrder.LITTLE_ENDIAN)
+        bb.put("RSC7".toByteArray(Charsets.US_ASCII))
+        bb.putInt(13)
+        bb.putInt(ytd.sysFlags.toInt())
+        bb.putInt(ytd.gfxFlags.toInt())
+        bb.put(ytd.systemData)
+        bb.put(ytd.graphicsData)
+
+        val rpfBytes = buildRpf7Archive(
+            encryption = RpfEncryption.OPEN.code,
+            rootFiles = listOf(
+                RpfBuildFile("raw.ytd", isResource = true, payload = RpfRawBytes(rawBody), sysFlags = ytd.sysFlags, gfxFlags = ytd.gfxFlags)
+            )
+        )
+        Rpf7Archive.open(ByteArraySeekableSource(rpfBytes)).use { arch ->
+            val entry = arch.findByName("raw.ytd").single() as RpfEntry.ResourceFile
+            val extracted = arch.extractResource(entry)
+            val dict = YtdDecoder.decode(extracted)
+            assertNotNull(dict.find("uncompressed_tex"))
+        }
+    }
+
     // --- Test Binary Builders for Spec-Compliant RPF7 / RSC7 ---
 
     private sealed class RpfPayload {

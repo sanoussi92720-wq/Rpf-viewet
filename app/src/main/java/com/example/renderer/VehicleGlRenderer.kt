@@ -274,11 +274,26 @@ class VehicleGlRenderer(
         GLES30.glBindVertexArray(0)
     }
 
+    private fun isMeaningfulTint(tint: FloatArray?): Boolean {
+        if (tint == null) return false
+        return (
+            kotlin.math.abs(tint[0] - tint[1]) > 0.06f ||
+                kotlin.math.abs(tint[1] - tint[2]) > 0.06f ||
+                tint[0] < 0.85f
+            ) && (tint[0] + tint[1] + tint[2]) > 0.06f
+    }
+
     private fun drawSubMesh(mesh: GpuMesh) {
         val m = mesh.material
         val paint = paintFinish
-        val resolvedColor = resolveMaterialRgba(m, mesh.textureId != 0, mesh.diffuseIsNeutral, paint)
-        val modulateColor = if (mesh.textureId != 0 && m.materialType == VehicleMaterialType.CAR_PAINT && mesh.diffuseIsNeutral) 1 else 0
+        val hasTexture = mesh.textureId != 0
+        val resolvedColor = resolveMaterialRgba(m, hasTexture, mesh.diffuseIsNeutral, paint)
+        val modulateColor = if (
+            hasTexture &&
+            m.materialType == VehicleMaterialType.CAR_PAINT &&
+            mesh.diffuseIsNeutral &&
+            (paint != ShowroomPaintFinish.ORIGINAL || isMeaningfulTint(m.shaderDiffuseTint))
+        ) 1 else 0
 
         GLES30.glUniform4fv(GLES30.glGetUniformLocation(vehicleProg, "uBaseColor"), 1, resolvedColor, 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uModulateColor"), modulateColor)
@@ -296,7 +311,7 @@ class VehicleGlRenderer(
         }
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uMaterialType"), typeCode)
 
-        if (mesh.textureId != 0) {
+        if (hasTexture) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.textureId)
             GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uDiffuseMap"), 0)
@@ -336,12 +351,7 @@ class VehicleGlRenderer(
         if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral)) {
             if (paint == ShowroomPaintFinish.ORIGINAL) {
                 val tint = m.shaderDiffuseTint
-                val isTintMeaningful = tint != null && (
-                    kotlin.math.abs(tint[0] - tint[1]) > 0.06f ||
-                        kotlin.math.abs(tint[1] - tint[2]) > 0.06f ||
-                        tint[0] < 0.85f
-                    ) && (tint[0] + tint[1] + tint[2]) > 0.06f
-                return if (tint != null && isTintMeaningful) tint else m.baseColorRgba
+                return if (tint != null && isMeaningfulTint(tint)) tint else m.baseColorRgba
             }
             val rgb = if (m.paintLayer == 2) paint.secondaryRgb else paint.primaryRgb
             return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)

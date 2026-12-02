@@ -113,10 +113,18 @@ class Rpf7Archive private constructor(
             rawChunk.copyOfRange(compressedOffset, rawChunk.size)
         }
 
-        val inflated = inflateRaw(
-            compressed = compressedSlice,
-            expectedSize = expectedTotal.coerceAtLeast(compressedSlice.size * 2)
-        )
+        val inflated = try {
+            inflateRaw(
+                compressed = compressedSlice,
+                expectedSize = expectedTotal.coerceAtLeast(compressedSlice.size * 2)
+            )
+        } catch (inflateErr: Exception) {
+            if (expectedTotal > 0 && compressedSlice.size >= expectedTotal) {
+                compressedSlice
+            } else {
+                throw inflateErr
+            }
+        }
 
         val sysSize = rscHeader.systemSize.coerceAtMost(inflated.size)
         val gfxEnd = (sysSize + rscHeader.graphicsSize).coerceAtMost(inflated.size)
