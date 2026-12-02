@@ -23,7 +23,9 @@ data class VehicleMaterial(
     val baseColorRgba: FloatArray = floatArrayOf(0.75f, 0.77f, 0.82f, 1.0f),
     val paintLayer: Int = 0,
     val shaderDiffuseTint: FloatArray? = null,
-    val isAlphaBlend: Boolean = false
+    val isAlphaBlend: Boolean = false,
+    val isCutoutAlpha: Boolean = false,
+    val candidateDiffuseTextures: List<String> = emptyList()
 )
 
 data class DecodedSubMesh(
@@ -45,6 +47,21 @@ data class VehicleBone(
     val worldMatrixZUp: FloatArray? = null
 )
 
+data class ModelDiagnostics(
+    val discoveredParts: Int = 0,
+    val decodedParts: Int = 0,
+    val visibleParts: Int = 0,
+    val failedOrUnsupportedParts: Int = 0,
+    val vertexCount: Int = 0,
+    val triangleCount: Int = 0,
+    val selectedLod: Int = 0,
+    val availableLods: List<Int> = emptyList(),
+    val loadedTextureNames: List<String> = emptyList(),
+    val missingTextureNames: List<String> = emptyList(),
+    val failedPartDetails: List<String> = emptyList(),
+    val sourceModelFile: String = ""
+)
+
 data class DecodedVehicleModel(
     val name: String,
     val activeLod: Int,
@@ -58,7 +75,8 @@ data class DecodedVehicleModel(
     val totalVertices: Int,
     val totalTriangles: Int,
     val warnings: List<String> = emptyList(),
-    val fragmentChildCount: Int = 0
+    val fragmentChildCount: Int = 0,
+    val diagnostics: ModelDiagnostics = ModelDiagnostics()
 )
 
 sealed class YftException(message: String, cause: Throwable? = null) : Exception(message, cause) {

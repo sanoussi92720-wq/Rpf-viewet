@@ -4,12 +4,16 @@ import com.example.rpf.JenkinsHash
 
 enum class RageTextureFormat(val code: UInt, val label: String) {
     DXT1(0x31545844u, "DXT1 (BC1)"),
+    DXT2(0x32545844u, "DXT2 (BC2)"),
     DXT3(0x33545844u, "DXT3 (BC2)"),
+    DXT4(0x34545844u, "DXT4 (BC3)"),
     DXT5(0x35545844u, "DXT5 (BC3)"),
     ATI1(0x31495441u, "ATI1 (BC4)"),
     ATI2(0x32495441u, "ATI2 (BC5)"),
     BC4U(0x55344342u, "BC4U"),
+    BC4S(0x53344342u, "BC4S"),
     BC5U(0x55354342u, "BC5U"),
+    BC5S(0x53354342u, "BC5S"),
     BC7(0x37435844u, "BC7 (BPTC)"),
     BC7_FOURCC(0x20374342u, "BC7 (BPTC)"),
     DXT7(0x37545844u, "DXT7 (BC7)"),
@@ -33,12 +37,16 @@ enum class RageTextureFormat(val code: UInt, val label: String) {
     A8B8G8R8(32u, "A8B8G8R8"),
     X8B8G8R8(33u, "X8B8G8R8"),
     DXGI_B8G8R8A8_UNORM(87u, "B8G8R8A8_UNORM"),
+    DXGI_B8G8R8X8_UNORM(88u, "B8G8R8X8_UNORM"),
     DXGI_B8G8R8A8_SRGB(91u, "B8G8R8A8_SRGB"),
+    DXGI_B8G8R8X8_SRGB(93u, "B8G8R8X8_SRGB"),
     R8G8B8A8(28u, "R8G8B8A8"),
     R8G8B8A8_SRGB(29u, "R8G8B8A8_SRGB"),
     A8(65u, "A8"),
     R8(61u, "R8"),
     L8(50u, "L8"),
+    A8L8(51u, "A8L8"),
+    V8U8(60u, "V8U8"),
     UNKNOWN(0u, "Unsupported");
 
     companion object {

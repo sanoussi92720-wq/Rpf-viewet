@@ -13,6 +13,11 @@ enum class ShowroomPaintFinish(
     val primaryRgb: FloatArray,
     val secondaryRgb: FloatArray
 ) {
+    ORIGINAL(
+        label = "Original",
+        primaryRgb = floatArrayOf(0.92f, 0.93f, 0.95f),
+        secondaryRgb = floatArrayOf(0.14f, 0.15f, 0.18f)
+    ),
     ROSSO_CORSA(
         label = "Rosso",
         primaryRgb = floatArrayOf(0.76f, 0.09f, 0.12f),

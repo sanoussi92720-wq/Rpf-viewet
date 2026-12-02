@@ -154,6 +154,7 @@ class VehicleRepository(
     suspend fun clearAllCache() = withContext(Dispatchers.IO) {
         File(context.filesDir, "vehicle_cache").deleteRecursively()
         File(context.filesDir, "vehicle_cache_v2").deleteRecursively()
+        File(context.filesDir, "vehicle_cache_v3").deleteRecursively()
         File(context.filesDir, "thumbnails").deleteRecursively()
         dao.clearAll()
     }
@@ -181,14 +182,19 @@ class VehicleRepository(
             errorDetail = "The requested vehicle was not found in the local gallery index."
         )
 
-        val cacheDir = File(context.filesDir, "vehicle_cache_v2/${vehicle.id}")
+        val legacyV2Dir = File(context.filesDir, "vehicle_cache_v2/${vehicle.id}")
+        if (legacyV2Dir.exists()) legacyV2Dir.deleteRecursively()
+
+        val cacheDir = File(context.filesDir, "vehicle_cache_v3/${vehicle.id}")
         val cachedYft = File(cacheDir, "model.rsc7")
         val cachedBaseYft = File(cacheDir, "model_base.rsc7")
+        val cachedMetaFile = File(cacheDir, "source_name.txt")
 
         try {
             val yftPayload: Rsc7Payload
             val fallbackBaseYft: Rsc7Payload?
             val ytdPayloads: List<Rsc7Payload>
+            val sourceModelFile: String
 
             if (cachedYft.exists() && cachedYft.length() > 16L) {
                 yftPayload = readCachedRsc7(cachedYft)
@@ -199,11 +205,17 @@ class VehicleRepository(
                     ?.sortedBy { it.name }
                     ?.mapNotNull { runCatching { readCachedRsc7(it) }.getOrNull() }
                     ?: emptyList()
+                sourceModelFile = if (cachedMetaFile.exists()) {
+                    cachedMetaFile.readText().trim()
+                } else {
+                    (vehicle.yftHiEntryPath ?: vehicle.yftEntryPath ?: "${vehicle.modelName}.yft").substringAfterLast('/')
+                }
             } else {
                 val bundle = extractFromDlcArchive(vehicle, preferHiLod, aesKey)
                 yftPayload = bundle.primaryYft
                 fallbackBaseYft = bundle.fallbackBaseYft
                 ytdPayloads = bundle.orderedYtds
+                sourceModelFile = bundle.sourceModelFile
                 // Persist extracted RSC7 payloads so vehicle works completely offline & fast on revisit
                 cacheDir.mkdirs()
                 writeCachedRsc7(cachedYft, yftPayload)
@@ -211,6 +223,7 @@ class VehicleRepository(
                 ytdPayloads.forEachIndexed { idx, p ->
                     writeCachedRsc7(File(cacheDir, "txd_%02d.rsc7".format(idx)), p)
                 }
+                runCatching { cachedMetaFile.writeText(sourceModelFile) }
             }
 
             val warnings = mutableListOf<String>()
@@ -227,7 +240,31 @@ class VehicleRepository(
                 warnings.add("No external .ytd found; using embedded/shader defaults")
             }
 
-            val decodedModel = YftDecoder.decode(yftPayload, vehicle.modelName, fallbackBaseYft)
+            val rawModel = YftDecoder.decode(yftPayload, vehicle.modelName, fallbackBaseYft)
+            val resolvedLoaded = LinkedHashSet<String>()
+            val resolvedMissing = LinkedHashSet<String>()
+            decodedTxd?.textures?.values?.forEach { resolvedLoaded.add(it.name) }
+            rawModel.embeddedTextures?.textures?.values?.forEach { resolvedLoaded.add(it.name) }
+
+            for (mat in rawModel.materials) {
+                val diffCandidates = (listOfNotNull(mat.diffuseTextureName) + mat.candidateDiffuseTextures).distinct()
+                if (diffCandidates.isNotEmpty()) {
+                    val matched = diffCandidates.firstOrNull { cand ->
+                        decodedTxd?.find(cand) != null || rawModel.embeddedTextures?.find(cand) != null
+                    }
+                    if (matched == null) {
+                        resolvedMissing.add(diffCandidates.first())
+                    }
+                }
+            }
+
+            val decodedModel = rawModel.copy(
+                diagnostics = rawModel.diagnostics.copy(
+                    loadedTextureNames = resolvedLoaded.toList().sorted(),
+                    missingTextureNames = resolvedMissing.toList().sorted(),
+                    sourceModelFile = sourceModelFile
+                )
+            )
             warnings.addAll(decodedModel.warnings)
 
             val newStatus = if (cachedYft.exists()) VehicleStatus.CACHED else VehicleStatus.DECODED
@@ -276,7 +313,8 @@ class VehicleRepository(
         val primaryYft: Rsc7Payload,
         val fallbackBaseYft: Rsc7Payload?,
         /** Ordered lowest-priority (shared/parent) to highest-priority (vehicle +hi.ytd) */
-        val orderedYtds: List<Rsc7Payload>
+        val orderedYtds: List<Rsc7Payload>,
+        val sourceModelFile: String
     )
 
     private fun extractFromDlcArchive(
@@ -340,13 +378,18 @@ class VehicleRepository(
                         // 2. primary base .ytd
                         // 3. +hi.ytd override (highest priority)
                         val orderedYtds = mutableListOf<Rsc7Payload>()
-                        val addedPaths = HashSet<String>()
+                        val addedKeys = HashSet<String>()
 
-                        fun addYtdFrom(archive: Rpf7Archive, entry: RpfEntry.ResourceFile) {
-                            val key = "${archive.hashCode()}:${entry.path.lowercase()}"
-                            if (addedPaths.add(key)) {
-                                runCatching { archive.extractResource(entry) }.getOrNull()?.let { orderedYtds.add(it) }
+                        fun addYtdFrom(archive: Rpf7Archive, tag: String, entry: RpfEntry.ResourceFile): Boolean {
+                            val key = "$tag:${entry.path.lowercase()}"
+                            if (addedKeys.add(key)) {
+                                val extracted = runCatching { archive.extractResource(entry) }.getOrNull()
+                                if (extracted != null) {
+                                    orderedYtds.add(extracted)
+                                    return true
+                                }
                             }
+                            return false
                         }
 
                         val allYtdsInArch = resources.filter { it.name.lowercase().endsWith(".ytd") }
@@ -377,38 +420,81 @@ class VehicleRepository(
 
                         // 1a. Generic shared vehshare*.ytd
                         for (y in allYtdsInArch) {
-                            if (y.name.lowercase().contains("vehshare")) addYtdFrom(arch, y)
+                            if (y.name.lowercase().contains("vehshare")) addYtdFrom(arch, "arch", y)
                         }
                         for (y in allYtdsInRoot) {
-                            if (y.name.lowercase().contains("vehshare")) addYtdFrom(root, y)
+                            if (y.name.lowercase().contains("vehshare")) addYtdFrom(root, "root", y)
                         }
                         // 1b. Parent TXDs from txdRelationships (furthest ancestor first)
                         for (pName in parentChain.reversed()) {
                             allYtdsInArch.firstOrNull { it.name.equals("$pName.ytd", ignoreCase = true) }
-                                ?.let { addYtdFrom(arch, it) }
+                                ?.let { addYtdFrom(arch, "arch", it) }
                             allYtdsInRoot.firstOrNull { it.name.equals("$pName.ytd", ignoreCase = true) }
-                                ?.let { addYtdFrom(root, it) }
+                                ?.let { addYtdFrom(root, "root", it) }
                         }
 
-                        // 2. Primary vehicle .ytd
-                        val primaryYtd = vehicle.ytdEntryPath?.let { ytdPath ->
+                        // 2. Primary vehicle .ytd (check target archive first, then root dlc.rpf)
+                        val primaryFileNames = linkedSetOf(
+                            "${baseTxdName}.ytd",
+                            "${vehicle.modelName.lowercase()}.ytd"
+                        )
+                        val primaryYtdInArch = vehicle.ytdEntryPath?.let { ytdPath ->
                             allYtdsInArch.firstOrNull { it.path.equals(ytdPath, ignoreCase = true) }
-                        } ?: allYtdsInArch.firstOrNull {
-                            it.name.equals("${vehicle.modelName}.ytd", ignoreCase = true)
-                        }
-                        if (primaryYtd != null) {
-                            addYtdFrom(arch, primaryYtd)
-                        }
-
-                        // 3. High-res +hi.ytd override (same directory or matching name)
-                        val hiYtdNames = setOf("${baseTxdName}+hi.ytd", "${vehicle.modelName.lowercase()}+hi.ytd")
-                        for (y in allYtdsInArch) {
-                            if (y.name.lowercase() in hiYtdNames) {
-                                addYtdFrom(arch, y)
+                        } ?: allYtdsInArch.firstOrNull { it.name.lowercase() in primaryFileNames }
+                        var foundPrimary = false
+                        if (primaryYtdInArch != null) {
+                            foundPrimary = addYtdFrom(arch, "arch", primaryYtdInArch)
+                        } else {
+                            val primaryInRoot = allYtdsInRoot.firstOrNull { it.name.lowercase() in primaryFileNames }
+                            if (primaryInRoot != null) {
+                                foundPrimary = addYtdFrom(root, "root", primaryInRoot)
                             }
                         }
 
-                        ExtractedAssetBundle(primaryYft, fallbackBaseYft, orderedYtds)
+                        // 3. High-res +hi.ytd override (target archive or root)
+                        val hiYtdNames = setOf("${baseTxdName}+hi.ytd", "${vehicle.modelName.lowercase()}+hi.ytd")
+                        var foundHi = false
+                        for (y in allYtdsInArch) {
+                            if (y.name.lowercase() in hiYtdNames) {
+                                if (addYtdFrom(arch, "arch", y)) foundHi = true
+                            }
+                        }
+                        for (y in allYtdsInRoot) {
+                            if (y.name.lowercase() in hiYtdNames) {
+                                if (addYtdFrom(root, "root", y)) foundHi = true
+                            }
+                        }
+
+                        // 4. Fallback: search sibling nested .rpf files in dlc.rpf if primary or +hi YTD wasn't found yet
+                        if (!foundPrimary || !foundHi) {
+                            val siblingRpfs = root.findByExtension(".rpf")
+                                .filterIsInstance<RpfEntry.BinaryFile>()
+                                .filter { !it.path.equals(vehicle.nestedRpfPath, ignoreCase = true) }
+                            for (sibEntry in siblingRpfs) {
+                                runCatching {
+                                    root.openNestedRpf(sibEntry, tmpDir).use { sib ->
+                                        val sibYtds = sib.findByExtension(".ytd").filterIsInstance<RpfEntry.ResourceFile>()
+                                        for (y in sibYtds) {
+                                            val low = y.name.lowercase()
+                                            if (low.contains("vehshare") ||
+                                                low in primaryFileNames ||
+                                                low in hiYtdNames ||
+                                                parentChain.any { low == "$it.ytd" }
+                                            ) {
+                                                addYtdFrom(sib, "sib_${sibEntry.name}", y)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ExtractedAssetBundle(
+                            primaryYft = primaryYft,
+                            fallbackBaseYft = fallbackBaseYft,
+                            orderedYtds = orderedYtds,
+                            sourceModelFile = chosenYftPath.substringAfterLast('/')
+                        )
                     }
                 }
             }

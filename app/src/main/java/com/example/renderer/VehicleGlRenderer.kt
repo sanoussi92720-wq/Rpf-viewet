@@ -66,7 +66,7 @@ class VehicleGlRenderer(
     var backdrop: ShowroomBackdrop = ShowroomBackdrop.OBSIDIAN_STUDIO
 
     @Volatile
-    var paintFinish: ShowroomPaintFinish = ShowroomPaintFinish.ROSSO_CORSA
+    var paintFinish: ShowroomPaintFinish = ShowroomPaintFinish.ORIGINAL
 
     @Volatile
     var cameraState: CameraState = CameraState()
@@ -282,6 +282,7 @@ class VehicleGlRenderer(
 
         GLES30.glUniform4fv(GLES30.glGetUniformLocation(vehicleProg, "uBaseColor"), 1, resolvedColor, 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uModulateColor"), modulateColor)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(vehicleProg, "uAlphaCutout"), if (m.isCutoutAlpha) 1 else 0)
 
         val typeCode = when (m.materialType) {
             VehicleMaterialType.CAR_PAINT -> 0
@@ -333,14 +334,14 @@ class VehicleGlRenderer(
         paint: ShowroomPaintFinish
     ): FloatArray {
         if (m.materialType == VehicleMaterialType.CAR_PAINT && (!hasTexture || diffuseIsNeutral)) {
-            val tint = m.shaderDiffuseTint
-            val isTintMeaningful = tint != null && (
-                kotlin.math.abs(tint[0] - tint[1]) > 0.08f ||
-                    kotlin.math.abs(tint[1] - tint[2]) > 0.08f ||
-                    tint[0] < 0.85f
-                ) && !(tint[0] > 0.92f && tint[1] > 0.92f && tint[2] > 0.92f)
-            if (isTintMeaningful && tint != null) {
-                return tint
+            if (paint == ShowroomPaintFinish.ORIGINAL) {
+                val tint = m.shaderDiffuseTint
+                val isTintMeaningful = tint != null && (
+                    kotlin.math.abs(tint[0] - tint[1]) > 0.06f ||
+                        kotlin.math.abs(tint[1] - tint[2]) > 0.06f ||
+                        tint[0] < 0.85f
+                    ) && (tint[0] + tint[1] + tint[2]) > 0.06f
+                return if (tint != null && isTintMeaningful) tint else m.baseColorRgba
             }
             val rgb = if (m.paintLayer == 2) paint.secondaryRgb else paint.primaryRgb
             return floatArrayOf(rgb[0], rgb[1], rgb[2], 1.0f)
@@ -378,7 +379,17 @@ class VehicleGlRenderer(
         for (sm in model.subMeshes) {
             val mat = model.materials.getOrNull(sm.materialIndex)
                 ?: VehicleMaterial(0, "default", null, null, null, VehicleMaterialType.STANDARD)
-            val (diffId, isNeutral) = resolveTexture(mat.diffuseTextureName)
+            var (diffId, isNeutral) = resolveTexture(mat.diffuseTextureName)
+            if (diffId == 0 && mat.candidateDiffuseTextures.isNotEmpty()) {
+                for (cand in mat.candidateDiffuseTextures) {
+                    val (cid, cNeutral) = resolveTexture(cand)
+                    if (cid != 0) {
+                        diffId = cid
+                        isNeutral = cNeutral
+                        break
+                    }
+                }
+            }
             val (normId, _) = resolveTexture(mat.normalTextureName)
             val (specId, _) = resolveTexture(mat.specularTextureName)
             gpuMeshes.add(uploadSubMesh(sm, mat, diffId, normId, specId, isNeutral))

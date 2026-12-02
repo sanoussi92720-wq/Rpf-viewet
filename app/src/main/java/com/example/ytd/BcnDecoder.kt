@@ -39,10 +39,10 @@ object BcnDecoder {
         bb.putInt(32)
         val fourCc = when (format) {
             RageTextureFormat.DXT1, RageTextureFormat.DXGI_BC1_UNORM, RageTextureFormat.DXGI_BC1_SRGB -> 0x31545844
-            RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB -> 0x33545844
-            RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB -> 0x35545844
-            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM -> 0x31495441
-            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM -> 0x32495441
+            RageTextureFormat.DXT2, RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB -> 0x33545844
+            RageTextureFormat.DXT4, RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB -> 0x35545844
+            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.BC4S, RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM -> 0x31495441
+            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.BC5S, RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM -> 0x32495441
             RageTextureFormat.BC7, RageTextureFormat.BC7_FOURCC, RageTextureFormat.DXT7,
             RageTextureFormat.DXGI_BC7_UNORM, RageTextureFormat.DXGI_BC7_SRGB, RageTextureFormat.DX10 -> 0x30315844
             else -> 0
@@ -90,20 +90,24 @@ object BcnDecoder {
         val by = (h + 3) / 4
         return when (format) {
             RageTextureFormat.DXT1, RageTextureFormat.DXGI_BC1_UNORM, RageTextureFormat.DXGI_BC1_SRGB,
-            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM -> bx * by * 8
+            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.BC4S,
+            RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM -> bx * by * 8
 
-            RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB,
-            RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB,
-            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM,
+            RageTextureFormat.DXT2, RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB,
+            RageTextureFormat.DXT4, RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB,
+            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.BC5S,
+            RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM,
             RageTextureFormat.BC7, RageTextureFormat.BC7_FOURCC, RageTextureFormat.DXT7,
             RageTextureFormat.DXGI_BC7_UNORM, RageTextureFormat.DXGI_BC7_SRGB, RageTextureFormat.DX10 -> bx * by * 16
 
             RageTextureFormat.A8R8G8B8, RageTextureFormat.X8R8G8B8,
-            RageTextureFormat.DXGI_B8G8R8A8_UNORM, RageTextureFormat.DXGI_B8G8R8A8_SRGB,
+            RageTextureFormat.DXGI_B8G8R8A8_UNORM, RageTextureFormat.DXGI_B8G8R8X8_UNORM,
+            RageTextureFormat.DXGI_B8G8R8A8_SRGB, RageTextureFormat.DXGI_B8G8R8X8_SRGB,
             RageTextureFormat.A8B8G8R8, RageTextureFormat.X8B8G8R8,
             RageTextureFormat.R8G8B8A8, RageTextureFormat.R8G8B8A8_SRGB -> w * h * 4
 
-            RageTextureFormat.R5G6B5, RageTextureFormat.A1R5G5B5 -> w * h * 2
+            RageTextureFormat.R5G6B5, RageTextureFormat.A1R5G5B5,
+            RageTextureFormat.A8L8, RageTextureFormat.V8U8 -> w * h * 2
             RageTextureFormat.A8, RageTextureFormat.R8, RageTextureFormat.L8 -> w * h
             RageTextureFormat.UNKNOWN -> 0
         }
@@ -120,22 +124,27 @@ object BcnDecoder {
         when (format) {
             RageTextureFormat.DXT1, RageTextureFormat.DXGI_BC1_UNORM, RageTextureFormat.DXGI_BC1_SRGB ->
                 decodeBc1(data, offset, width, height, out)
-            RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB ->
+            RageTextureFormat.DXT2, RageTextureFormat.DXT3, RageTextureFormat.DXGI_BC2_UNORM, RageTextureFormat.DXGI_BC2_SRGB ->
                 decodeBc2(data, offset, width, height, out)
-            RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB ->
+            RageTextureFormat.DXT4, RageTextureFormat.DXT5, RageTextureFormat.DXGI_BC3_UNORM, RageTextureFormat.DXGI_BC3_SRGB ->
                 decodeBc3(data, offset, width, height, out)
-            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM ->
+            RageTextureFormat.ATI1, RageTextureFormat.BC4U, RageTextureFormat.BC4S,
+            RageTextureFormat.DXGI_BC4_UNORM, RageTextureFormat.DXGI_BC4_SNORM ->
                 decodeBc4(data, offset, width, height, out)
-            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM ->
+            RageTextureFormat.ATI2, RageTextureFormat.BC5U, RageTextureFormat.BC5S,
+            RageTextureFormat.DXGI_BC5_UNORM, RageTextureFormat.DXGI_BC5_SNORM ->
                 decodeBc5(data, offset, width, height, out)
             RageTextureFormat.BC7, RageTextureFormat.BC7_FOURCC, RageTextureFormat.DXT7,
             RageTextureFormat.DXGI_BC7_UNORM, RageTextureFormat.DXGI_BC7_SRGB, RageTextureFormat.DX10 ->
                 decodeBc7(data, offset, width, height, out)
 
             RageTextureFormat.A8R8G8B8, RageTextureFormat.X8R8G8B8,
-            RageTextureFormat.DXGI_B8G8R8A8_UNORM, RageTextureFormat.DXGI_B8G8R8A8_SRGB -> {
+            RageTextureFormat.DXGI_B8G8R8A8_UNORM, RageTextureFormat.DXGI_B8G8R8X8_UNORM,
+            RageTextureFormat.DXGI_B8G8R8A8_SRGB, RageTextureFormat.DXGI_B8G8R8X8_SRGB -> {
                 val count = (width * height).coerceAtMost((data.size - offset) / 4)
-                val opaque = format == RageTextureFormat.X8R8G8B8
+                val opaque = format == RageTextureFormat.X8R8G8B8 ||
+                    format == RageTextureFormat.DXGI_B8G8R8X8_UNORM ||
+                    format == RageTextureFormat.DXGI_B8G8R8X8_SRGB
                 for (i in 0 until count) {
                     val s = offset + i * 4
                     val d = i * 4
@@ -157,6 +166,28 @@ object BcnDecoder {
                     out[d + 1] = data[s + 1]
                     out[d + 2] = data[s + 2]
                     out[d + 3] = if (opaque) 0xFF.toByte() else data[s + 3]
+                }
+            }
+
+            RageTextureFormat.A8L8 -> {
+                val count = (width * height).coerceAtMost((data.size - offset) / 2)
+                for (i in 0 until count) {
+                    val s = offset + i * 2
+                    val l = data[s]
+                    val a = data[s + 1]
+                    val d = i * 4
+                    out[d] = l; out[d + 1] = l; out[d + 2] = l; out[d + 3] = a
+                }
+            }
+
+            RageTextureFormat.V8U8 -> {
+                val count = (width * height).coerceAtMost((data.size - offset) / 2)
+                for (i in 0 until count) {
+                    val s = offset + i * 2
+                    val u = (data[s].toInt() + 128).coerceIn(0, 255).toByte()
+                    val v = (data[s + 1].toInt() + 128).coerceIn(0, 255).toByte()
+                    val d = i * 4
+                    out[d] = u; out[d + 1] = v; out[d + 2] = 0xFF.toByte(); out[d + 3] = 0xFF.toByte()
                 }
             }
 

@@ -111,6 +111,13 @@ class RagePipelineTest {
                     assertEquals(0.55f, tint[1], 0.01f)
                     assertEquals(0.9f, tint[2], 0.01f)
 
+                    // Verify ModelDiagnostics
+                    assertEquals(2, decodedModel.diagnostics.discoveredParts)
+                    assertEquals(2, decodedModel.diagnostics.decodedParts)
+                    assertEquals(2, decodedModel.diagnostics.visibleParts)
+                    assertEquals(0, decodedModel.diagnostics.failedOrUnsupportedParts)
+                    assertEquals(0, decodedModel.diagnostics.selectedLod)
+
                     // Verify wheel_lf FragTypeChild was placed at Z-up (0.85, 1.35, 0.35) -> Y-up (0.85, 0.35, -1.35)
                     val wheelSubMesh = decodedModel.subMeshes[1]
                     assertTrue(wheelSubMesh.name.startsWith("wheel_lf"))
@@ -122,6 +129,146 @@ class RagePipelineTest {
         } finally {
             tmpDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `yft decoder handles 80-byte skeleton stride, shader filename hash at 0x18, and vector4-padded parameter hashes`() {
+        val sys = ByteBuffer.allocate(0x1000).order(ByteOrder.LITTLE_ENDIAN)
+        val sysBase = 0x50000000L
+        val gfxBase = 0x60000000L
+
+        // FragType root: Drawable at +0x30, PhysicsLODGroup at +0xF0
+        sys.position(0x30); sys.putLong(sysBase + 0x100)
+        sys.position(0xF0); sys.putLong(sysBase + 0x700)
+
+        // Drawable at 0x100: ShaderGroup +0x10, Skeleton +0x18, Lod0 +0x50
+        sys.position(0x100 + 0x10)
+        sys.putLong(sysBase + 0x180)
+        sys.putLong(sysBase + 0x500)
+        sys.position(0x100 + 0x50)
+        sys.putLong(sysBase + 0x380)
+
+        // ShaderGroup at 0x180 with 1 ShaderFX at 0x1C0
+        sys.position(0x180 + 0x08)
+        sys.putLong(0L)
+        sys.putLong(sysBase + 0x1A0)
+        sys.putShort(1); sys.putShort(1); sys.putInt(0)
+        sys.position(0x1A0); sys.putLong(sysBase + 0x1C0)
+
+        // ShaderFX at 0x1C0: NameHash = 0 (at +0x08), FileNameHash = "vehicle_tire.sps" (at +0x18!)
+        // Inline Vector4 (16 bytes) sits between ShaderParameter[2] (32 bytes) and ParameterHashes[2] (8 bytes)
+        val paramCount = 2
+        val paramDataSize = paramCount * 16 + 16 // 48 bytes to ParameterHashes
+        val paramSize = paramDataSize + paramCount * 4
+        sys.position(0x1C0)
+        sys.putLong(sysBase + 0x200) // paramsPtr
+        sys.putInt(0)                // +0x08 NameHash intentionally 0
+        sys.put(paramCount.toByte()) // +0x0C paramCount
+        sys.put(0)                   // +0x0D drawBucket
+        sys.putShort(0)              // +0x0E flags
+        sys.putShort(paramSize.toShort())     // +0x10 ParameterSize
+        sys.putShort(paramDataSize.toShort()) // +0x12 ParameterDataSize
+        sys.putInt(0)                         // +0x14 unknown14
+        sys.putInt(JenkinsHash.hash("vehicle_tire.sps").toInt()) // +0x18 FileNameHash
+
+        // Param 0: DiffuseSampler (type 0 -> TextureRef at 0x2A0)
+        sys.position(0x200)
+        sys.put(0); sys.put(0); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x2A0)
+        // Param 1: specularFactor (type 1 -> inline Vector4 at 0x220)
+        sys.position(0x210)
+        sys.put(1); sys.put(1); sys.putShort(0); sys.putInt(0); sys.putLong(sysBase + 0x220)
+        // Inline Vector4 at 0x220
+        sys.position(0x220)
+        sys.putFloat(0.25f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f)
+        // ParameterHashes after inline Vector4 at 0x230
+        sys.position(0x230)
+        sys.putInt(JenkinsHash.hash("DiffuseSampler").toInt())
+        sys.putInt(JenkinsHash.hash("specularFactor").toInt())
+
+        // TextureRef at 0x2A0 -> "tire_diff" at 0x2E0
+        sys.position(0x2A0 + 0x28); sys.putLong(sysBase + 0x2E0)
+        sys.position(0x2E0); sys.put("tire_diff".toByteArray(Charsets.US_ASCII)); sys.put(0)
+
+        fun writeSimpleModel(lodOff: Int, modelOff: Int, geomOff: Int, vbOff: Int, ibOff: Int, declOff: Int) {
+            sys.position(lodOff); sys.putLong(sysBase + lodOff + 0x10); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(lodOff + 0x10); sys.putLong(sysBase + modelOff)
+            sys.position(modelOff + 0x08); sys.putLong(sysBase + modelOff + 0x30); sys.putShort(1); sys.putShort(1); sys.putInt(0)
+            sys.position(modelOff + 0x20); sys.putLong(sysBase + modelOff + 0x38)
+            sys.position(modelOff + 0x30); sys.putLong(sysBase + geomOff)
+            sys.position(modelOff + 0x38); sys.putShort(0)
+            sys.position(geomOff + 0x18); sys.putLong(sysBase + vbOff)
+            sys.position(geomOff + 0x38); sys.putLong(sysBase + ibOff)
+            sys.position(geomOff + 0x58); sys.putInt(3); sys.putInt(1); sys.putShort(3)
+            sys.position(vbOff + 0x08); sys.putShort(32)
+            sys.position(vbOff + 0x10); sys.putLong(gfxBase)
+            sys.position(vbOff + 0x18); sys.putInt(3)
+            sys.position(vbOff + 0x30); sys.putLong(sysBase + declOff)
+            sys.position(declOff); sys.putInt(0x49); sys.putShort(32); sys.put(0); sys.put(3)
+            sys.putLong((6L shl 0) or (6L shl 12) or (5L shl 24))
+            sys.position(ibOff + 0x08); sys.putInt(3)
+            sys.position(ibOff + 0x10); sys.putLong(gfxBase + 0x100)
+        }
+        writeSimpleModel(0x380, 0x3A0, 0x3E0, 0x460, 0x4A0, 0x4D0)
+
+        // Skeleton at 0x500 with 2 bones at 80-byte (0x50) stride: Bone 0 at 0x570, Bone 1 at 0x5C0
+        sys.position(0x500 + 0x20); sys.putLong(sysBase + 0x570)
+        sys.position(0x500 + 0x5E); sys.putShort(2)
+
+        fun writeBone80(off: Int, tx: Float, ty: Float, tz: Float, parent: Int, boneId: Int, nameOff: Int, name: String) {
+            sys.position(off)
+            sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(0f); sys.putFloat(1f)
+            sys.putFloat(tx); sys.putFloat(ty); sys.putFloat(tz); sys.putFloat(1f)
+            sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f); sys.putFloat(1f)
+            sys.putShort(-1); sys.putShort(parent.toShort())
+            sys.putShort(0); sys.putShort(0) // +0x34..+0x37
+            sys.putLong(sysBase + nameOff)  // +0x38 NamePtr
+            sys.putShort(0); sys.putShort(boneId.toShort()) // +0x40 flags, +0x42 Id
+            sys.position(nameOff); sys.put(name.toByteArray(Charsets.US_ASCII)); sys.put(0)
+        }
+        writeBone80(0x570, 0f, 0f, 0f, -1, 0, 0x640, "chassis")
+        writeBone80(0x5C0, 0.0f, -0.68f, 0.28f, 0, 142, 0x650, "wheel_r")
+
+        // PhysicsLODGroup -> PhysicsLOD1 -> 1 Group ("wheel_r") + 1 Child (BoneID = 142)
+        sys.position(0x700 + 0x10); sys.putLong(sysBase + 0x720)
+        sys.position(0x720 + 0xC8); sys.putLong(sysBase + 0x850); sys.putLong(sysBase + 0x860)
+        sys.position(0x720 + 0x114); sys.put(1); sys.put(1); sys.put(1)
+        sys.position(0x850); sys.putLong(sysBase + 0x870)
+        sys.position(0x870 + 0x70); sys.put("wheel_r".toByteArray(Charsets.US_ASCII)); sys.put(0)
+        sys.position(0x860); sys.putLong(sysBase + 0x900)
+        sys.position(0x900 + 0x18); sys.putShort(0); sys.putShort(142) // BoneID 142 matches Bone 1 (+0x42)!
+        sys.position(0x900 + 0xA0); sys.putLong(sysBase + 0x9C0)
+        sys.position(0x9C0 + 0x50); sys.putLong(sysBase + 0xA50)
+        writeSimpleModel(0xA50, 0xA70, 0xAB0, 0xB30, 0xB70, 0xBA0)
+
+        val gfx = ByteBuffer.allocate(0x200).order(ByteOrder.LITTLE_ENDIAN)
+        val verts = arrayOf(
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f),
+            floatArrayOf(0.5f, 0f, 0f, 0f, 0f, 1f, 1f, 0f),
+            floatArrayOf(0f, 0.5f, 0f, 0f, 0f, 1f, 0f, 1f)
+        )
+        for (v in verts) v.forEach { gfx.putFloat(it) }
+        gfx.position(0x100); gfx.putShort(0); gfx.putShort(1); gfx.putShort(2)
+
+        val decoded = YftDecoder.decode(Rsc7Bytes(162, sys.array(), gfx.array()).let {
+            val payload = com.example.rpf.Rsc7Header(
+                com.example.rpf.Rpf7Archive.RSC7_MAGIC, 162, it.sysFlags, it.gfxFlags, sys.capacity(), gfx.capacity()
+            )
+            com.example.rpf.Rsc7Payload(payload, sys.array(), gfx.array())
+        }, "110i2019")
+
+        assertEquals(1, decoded.materials.size)
+        assertEquals(VehicleMaterialType.TIRE_RUBBER, decoded.materials[0].materialType)
+        assertEquals("tire_diff", decoded.materials[0].diffuseTextureName)
+        assertEquals(2, decoded.bones.size)
+        assertEquals("wheel_r", decoded.bones[1].name)
+        assertEquals(142, decoded.bones[1].boneId)
+        assertEquals(2, decoded.subMeshes.size)
+        val wheelRear = decoded.subMeshes[1]
+        assertTrue(wheelRear.name.startsWith("wheel_r"))
+        // Local (0,0,0) -> Bone 1 Z-up (0, -0.68, 0.28) -> Y-up (0, 0.28, 0.68)
+        assertEquals(0f, wheelRear.interleavedVertices[0], 0.01f)
+        assertEquals(0.28f, wheelRear.interleavedVertices[1], 0.01f)
+        assertEquals(0.68f, wheelRear.interleavedVertices[2], 0.01f)
     }
 
     @Test
@@ -426,8 +573,10 @@ class RagePipelineTest {
         sys.put(params.size.toByte()) // paramCount
         sys.put(0) // drawBucket
         sys.putShort(0) // flags
-        sys.putInt(0) // paramSize
-        sys.putInt(JenkinsHash.hash("vehicle_paint1.sps").toInt())
+        sys.putShort((params.size * 20).toShort()) // +0x10 ParameterSize
+        sys.putShort((params.size * 16).toShort()) // +0x12 ParameterDataSize
+        sys.putInt(0) // +0x14 unknown14
+        sys.putInt(JenkinsHash.hash("vehicle_paint1.sps").toInt()) // +0x18 FileNameHash
 
         // 16-byte ShaderParameters at 0x200 + uint32 hashes immediately after
         for ((idx, p) in params.withIndex()) {

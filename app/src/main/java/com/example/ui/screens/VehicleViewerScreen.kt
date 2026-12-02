@@ -20,6 +20,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.font.FontWeight
+import com.example.yft.ModelDiagnostics
+import java.text.NumberFormat
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,10 +116,10 @@ fun VehicleViewerScreen(
     }
 
     var backdrop by remember(initialBackdrop) { mutableStateOf(initialBackdrop) }
-    var paintFinish by remember { mutableStateOf(ShowroomPaintFinish.ROSSO_CORSA) }
+    var paintFinish by remember { mutableStateOf(ShowroomPaintFinish.ORIGINAL) }
     var autoRotate by remember(initialAutoRotate) { mutableStateOf(initialAutoRotate) }
     var activePreset by remember { mutableStateOf(CameraPreset.HERO_3_4) }
-    var showSpecs by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var rendererRef by remember { mutableStateOf<VehicleGlRenderer?>(null) }
 
     Box(
@@ -289,11 +302,15 @@ fun VehicleViewerScreen(
                     )
                     if (viewerState is ViewerUiState.Ready) {
                         val m = viewerState.result.model
+                        val d = m.diagnostics
+                        val vertsText = NumberFormat.getIntegerInstance().format(d.vertexCount)
+                        val trisText = NumberFormat.getIntegerInstance().format(d.triangleCount)
                         Text(
-                            text = "${m.name}  •  LOD${m.activeLod}  •  ${m.totalTriangles / 1000}k tris",
+                            text = "${d.visibleParts}/${d.discoveredParts} parts  •  LOD${d.selectedLod}  •  $vertsText v  •  $trisText t",
                             style = MaterialTheme.typography.labelSmall,
                             color = ChampagneGold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -334,44 +351,11 @@ fun VehicleViewerScreen(
             }
         }
 
-        // Specs Sheet Overlay
-        AnimatedVisibility(
-            visible = showSpecs && viewerState is ViewerUiState.Ready,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 16.dp)
-        ) {
-            if (viewerState is ViewerUiState.Ready) {
-                val res = viewerState.result
-                GlassSurface(
-                    modifier = Modifier.width(260.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("RAGE Telemetry", style = MaterialTheme.typography.titleMedium, color = ChampagneGold)
-                        Text("Vertices: ${res.model.totalVertices}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        Text("Triangles: ${res.model.totalTriangles}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        Text("Submeshes: ${res.model.subMeshes.size} (${res.model.fragmentChildCount} frag parts)", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        Text("Materials: ${res.model.materials.size}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        Text("Bones: ${res.model.bones.size}", style = MaterialTheme.typography.labelMedium, color = PlatinumText)
-                        val extTexCount = res.textures?.textures?.size ?: 0
-                        val embTexCount = res.model.embeddedTextures?.textures?.size ?: 0
-                        Text("Textures: $extTexCount YTD + $embTexCount emb.", style = MaterialTheme.typography.labelMedium, color = EmeraldTelemetry)
-                        Text("LODs Found: ${res.model.availableLods.joinToString { "L$it" }}", style = MaterialTheme.typography.labelSmall, color = SteelText)
-                        if (res.warnings.isNotEmpty()) {
-                            Text(
-                                text = res.warnings.first(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold,
-                                maxLines = 2
-                            )
-                        }
-                    }
-                }
-            }
+        if (showDiagnostics && viewerState is ViewerUiState.Ready) {
+            ModelDiagnosticsSheet(
+                result = viewerState.result,
+                onDismiss = { showDiagnostics = false }
+            )
         }
 
         // Bottom Showroom Camera Controls Dock
@@ -499,14 +483,281 @@ fun VehicleViewerScreen(
                         )
                         ViewerDockButton(
                             icon = Icons.Default.Info,
-                            label = "Specs",
-                            active = showSpecs,
-                            onClick = { showSpecs = !showSpecs },
+                            label = "Diag",
+                            active = showDiagnostics,
+                            onClick = { showDiagnostics = !showDiagnostics },
                             testTag = "viewer_specs_button"
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ModelDiagnosticsSheet(
+    result: com.example.data.VehicleLoadResult.Success,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val model = result.model
+    val diag: ModelDiagnostics = model.diagnostics
+    val nf = remember { NumberFormat.getIntegerInstance() }
+    val extTexCount = result.textures?.textures?.size ?: 0
+    val embTexCount = model.embeddedTextures?.textures?.size ?: 0
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CarbonCard,
+        contentColor = PlatinumText,
+        modifier = Modifier.testTag("model_diagnostics_panel")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Model Diagnostics",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ChampagneGold
+                    )
+                    Text(
+                        text = diag.sourceModelFile.ifBlank { "${model.name}.yft" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SteelText
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("diagnostics_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close diagnostics",
+                        tint = PlatinumText
+                    )
+                }
+            }
+
+            // Core 8-metric grid required for every vehicle
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DiagMetricTile(
+                        label = "Discovered Parts",
+                        value = nf.format(diag.discoveredParts),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DiagMetricTile(
+                        label = "Decoded Parts",
+                        value = nf.format(diag.decodedParts),
+                        accentColor = EmeraldTelemetry,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DiagMetricTile(
+                        label = "Visible Parts",
+                        value = "${nf.format(diag.visibleParts)} / ${nf.format(diag.discoveredParts)}",
+                        accentColor = EmeraldTelemetry,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DiagMetricTile(
+                        label = "Failed / Unsupported",
+                        value = nf.format(diag.failedOrUnsupportedParts),
+                        accentColor = if (diag.failedOrUnsupportedParts > 0) RossoCrimson else EmeraldTelemetry,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DiagMetricTile(
+                        label = "Vertex Count",
+                        value = nf.format(diag.vertexCount),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DiagMetricTile(
+                        label = "Triangle Count",
+                        value = nf.format(diag.triangleCount),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DiagMetricTile(
+                        label = "Loaded Textures",
+                        value = "${diag.loadedTextureNames.size} ($extTexCount ytd + $embTexCount emb)",
+                        accentColor = if (diag.loadedTextureNames.isNotEmpty()) EmeraldTelemetry else ChampagneGold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DiagMetricTile(
+                        label = "Selected LOD Level",
+                        value = "LOD${diag.selectedLod} (${diag.availableLods.joinToString { "L$it" }.ifBlank { "L${diag.selectedLod}" }})",
+                        accentColor = ChampagneGold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BrushedTitaniumBorder)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Materials: ${model.materials.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PlatinumText
+                )
+                Text(
+                    text = "Skeleton Bones: ${model.bones.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PlatinumText
+                )
+                Text(
+                    text = "Frag Parts: ${model.fragmentChildCount}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PlatinumText
+                )
+            }
+
+            // Loaded textures list
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Loaded Textures (${diag.loadedTextureNames.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = PlatinumText
+                )
+                if (diag.loadedTextureNames.isEmpty()) {
+                    Text(
+                        text = "No textures loaded; rendering with shader material colors.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SteelText
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        diag.loadedTextureNames.forEach { texName ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ElevatedCarbon,
+                                border = BorderStroke(1.dp, BrushedTitaniumBorder)
+                            ) {
+                                Text(
+                                    text = texName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldTelemetry,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (diag.missingTextureNames.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Unresolved Shader Texture Refs (${diag.missingTextureNames.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ChampagneGold
+                    )
+                    Text(
+                        text = diag.missingTextureNames.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SteelText
+                    )
+                }
+            }
+
+            if (diag.failedPartDetails.isNotEmpty() || result.warnings.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Decode Notes & Unsupported Parts",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (diag.failedPartDetails.isNotEmpty()) RossoCrimson else ChampagneGold
+                    )
+                    diag.failedPartDetails.forEach { detail ->
+                        Text(
+                            text = "• $detail",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SteelText
+                        )
+                    }
+                    result.warnings.distinct().take(6).forEach { w ->
+                        Text(
+                            text = "• $w",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SteelText
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun DiagMetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    accentColor: androidx.compose.ui.graphics.Color = PlatinumText
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = ElevatedCarbon,
+        border = BorderStroke(1.dp, BrushedTitaniumBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = SteelText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -524,7 +775,9 @@ private fun ViewerDockButton(
         shape = RoundedCornerShape(12.dp),
         color = if (active) ChampagneGoldDark else ColorTransparent,
         border = if (active) BorderStroke(1.dp, ChampagneGold) else null,
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag(testTag)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

@@ -60,6 +60,7 @@ internal object ShowroomShaders {
         uniform int uHasNormalMap;
         uniform int uHasSpecMap;
         uniform int uModulateColor; // 1 = multiply tex * uBaseColor (for detail/neutral paint maps), 0 = pure tex.rgb
+        uniform int uAlphaCutout;   // 1 = cutout/decal/badge shader that discards low alpha
         uniform sampler2D uDiffuseMap;
         uniform sampler2D uShadowMap;
         uniform sampler2D uNormalMap;
@@ -129,8 +130,11 @@ internal object ShowroomShaders {
             }
             float alpha = (uHasTexture == 1) ? (tex.a * uBaseColor.a) : uBaseColor.a;
 
-            if (uMaterialType != 1 && alpha < 0.08) {
+            if (uMaterialType != 1 && uAlphaCutout == 1 && alpha < 0.08) {
                 discard;
+            }
+            if (uMaterialType != 1 && uAlphaCutout == 0) {
+                alpha = 1.0;
             }
 
             float specMapVal = (uHasSpecMap == 1) ? texture(uSpecMap, vTexCoord).g : 1.0;
